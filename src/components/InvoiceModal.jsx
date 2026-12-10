@@ -17,9 +17,9 @@ export default function InvoiceModal({ isOpen, onClose, order }) {
   }) : new Date().toLocaleDateString('en-IN');
 
   const subtotal = order.subtotal || order.items?.reduce((sum, item) => sum + (item.price || item.product?.price || 0) * (item.qty || item.quantity || 1), 0) || 0;
-  const discountAmount = order.discountAmount || 0;
-  const shippingFee = order.shippingFee || 0;
-  const totalAmount = order.total || order.cartTotal || (subtotal - discountAmount + shippingFee);
+  const discountAmount = order.discount ?? order.discountAmount ?? 0;
+  const shippingFee = order.shipping ?? order.shippingFee ?? 0;
+  const totalAmount = order.totalAmount ?? order.total ?? order.cartTotal ?? Math.max(0, subtotal - discountAmount + shippingFee);
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
@@ -106,7 +106,7 @@ export default function InvoiceModal({ isOpen, onClose, order }) {
               <tbody className="divide-y divide-gray-100 font-medium">
                 {order.items?.map((item, idx) => {
                   const name = item.product?.name || item.name || 'Ethnic Outfit';
-                  const price = item.product?.price || item.price || 0;
+                  const price = item.price ?? item.product?.price ?? 0;
                   const qty = item.qty || item.quantity || 1;
                   const size = item.size || 'Standard';
 
@@ -137,12 +137,14 @@ export default function InvoiceModal({ isOpen, onClose, order }) {
                   <span className="font-mono">-₹{discountAmount.toLocaleString()}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span>Shipping Fee:</span>
-                <span className="font-mono text-gray-900">
-                  {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
-                </span>
-              </div>
+              {shippingFee > 0 && (
+                <div className="flex justify-between">
+                  <span>Shipping Fee:</span>
+                  <span className="font-mono text-gray-900">
+                    ₹{shippingFee.toLocaleString()}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-extrabold text-gray-900 border-t border-gray-200 pt-2">
                 <span>Total Amount:</span>
                 <span className="font-mono text-[#D81B60]">₹{totalAmount.toLocaleString()}</span>

@@ -12,6 +12,12 @@ import { categoryService } from '../services/categoryService';
 import { couponService } from '../services/couponService';
 import { enrichProductWithVariants } from '../utils/variantStorage';
 import { genderCardService } from '../services/genderCardService';
+import { apiClient } from '../services/apiClient';
+import {
+  calculateDeliveryInclusivePricing,
+  DEFAULT_FREE_SHIPPING_THRESHOLD,
+  DEFAULT_STANDARD_SHIPPING_FEE,
+} from '../utils/pricingUtils';
 
 const ShopContext = createContext();
 
@@ -74,6 +80,10 @@ export const ShopProvider = ({ children }) => {
   const [discountType, setDiscountType] = useState('PERCENTAGE'); // 'PERCENTAGE' | 'FIXED'
   const [discountValue, setDiscountValue] = useState(0);
   const [discountPercent, setDiscountPercent] = useState(0);
+  const [shippingSettings, setShippingSettings] = useState({
+    freeShippingThreshold: DEFAULT_FREE_SHIPPING_THRESHOLD,
+    standardShippingFee: DEFAULT_STANDARD_SHIPPING_FEE,
+  });
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState(null);
@@ -190,6 +200,24 @@ export const ShopProvider = ({ children }) => {
         }
       } catch (err) { }
 
+      // 1e. Load dynamic store shipping settings (freeShippingThreshold & standardShippingFee)
+      try {
+        const settingsRes = await apiClient.get('/settings');
+        const sData = settingsRes?.data || settingsRes;
+        if (sData && (sData.freeShippingThreshold !== undefined || sData.standardShippingFee !== undefined)) {
+          setShippingSettings({
+            freeShippingThreshold:
+              sData.freeShippingThreshold !== undefined
+                ? Number(sData.freeShippingThreshold)
+                : DEFAULT_FREE_SHIPPING_THRESHOLD,
+            standardShippingFee:
+              sData.standardShippingFee !== undefined
+                ? Number(sData.standardShippingFee)
+                : DEFAULT_STANDARD_SHIPPING_FEE,
+          });
+        }
+      } catch (err) { }
+
       // 2. Check active user session if token exists
       if (localStorage.getItem('tohay_access_token')) {
         const meRes = await authService.getMe();
@@ -203,6 +231,8 @@ export const ShopProvider = ({ children }) => {
             setCart(cartRes.data.items);
             if (cartRes.data.couponCode) {
               setCouponCode(cartRes.data.couponCode);
+              setDiscountType(cartRes.data.discountType || 'PERCENTAGE');
+              setDiscountValue(cartRes.data.discountValue ?? cartRes.data.discountPercent ?? 0);
               setDiscountPercent(cartRes.data.discountPercent || 0);
             }
           }
@@ -477,6 +507,10 @@ export const ShopProvider = ({ children }) => {
       }
     } catch (err) { }
     setCart([]);
+    setCouponCode('');
+    setDiscountType('PERCENTAGE');
+    setDiscountValue(0);
+    setDiscountPercent(0);
   };
 
   const loginUser = async (email, password) => {
@@ -561,21 +595,19 @@ export const ShopProvider = ({ children }) => {
     const { deferCartClear = false, requireBackend = false } = options;
     try {
       const payloadWithCartItems = {
-        items: cart.map((item) => {
-          const itemPrice = item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0;
-          return {
-            productId: item.product?.id || item.productId || 'P1001',
-            name: item.product?.name || item.name || 'Festive Outfit',
-            price: itemPrice,
-            qty: item.qty,
-            size: item.size || 'Standard',
-            image: item.product?.images?.[0] || item.image || '',
-          };
-        }),
+        items: pricedCart.map((item) => ({
+          productId: item.product?.id || item.productId || 'P1001',
+          name: item.product?.name || item.name || 'Festive Outfit',
+          baseUnitPrice: item.baseUnitPrice,
+          price: item.effectiveUnitPrice,
+          qty: item.qty,
+          size: item.size || 'Standard',
+          image: item.product?.images?.[0] || item.image || '',
+        })),
         subtotal: cartSubtotal,
         discount: discountAmount,
-        shipping: shippingFee,
-        tax: Math.round(cartSubtotal * 0.05),
+        shipping: 0,
+        tax: Math.round((cartSubtotal - discountAmount) * 0.05),
         totalAmount: cartTotal,
         ...orderPayload,
       };
@@ -606,18 +638,19 @@ export const ShopProvider = ({ children }) => {
       customerName: orderPayload.shippingAddress?.name || user?.name || 'Valued Parent',
       customerEmail: orderPayload.shippingAddress?.email || user?.email || 'tohaykids@gmail.com',
       customerPhone: orderPayload.shippingAddress?.phone || user?.phone || '+91 92618 74142',
-      items: cart.map((item) => ({
+      items: pricedCart.map((item) => ({
         product: item.product,
         productId: item.product?.id || item.productId,
         size: item.size,
-        price: item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0,
+        baseUnitPrice: item.baseUnitPrice,
+        price: item.effectiveUnitPrice,
         qty: item.qty,
       })),
       itemsCount: totalCartItems,
       subtotal: cartSubtotal,
       discount: discountAmount,
-      shipping: shippingFee,
-      tax: Math.round(cartSubtotal * 0.05),
+      shipping: 0,
+      tax: Math.round((cartSubtotal - discountAmount) * 0.05),
       totalAmount: cartTotal,
       paymentMethod: orderPayload.paymentMethod || 'Online (Prepaid)',
       paymentStatus: 'Paid',
@@ -640,19 +673,20 @@ export const ShopProvider = ({ children }) => {
     return { success: true, order: fallbackOrder };
   };
 
-  const cartSubtotal = cart.reduce((acc, item) => {
-    const itemPrice = item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0;
-    return acc + itemPrice * item.qty;
-  }, 0);
+  const pricing = calculateDeliveryInclusivePricing(cart, shippingSettings);
+  const pricedCart = pricing.items;
+  const cartSubtotal = pricing.subtotal;
+  const includedDeliveryCharge = pricing.includedDeliveryCharge;
   const discountAmount = Math.round(
     discountType === 'FIXED' || discountType === 'Fixed Amount'
       ? Math.min(cartSubtotal, discountValue)
       : (cartSubtotal * (discountValue || discountPercent || 0)) / 100
   );
-  const freeShippingThreshold = 1499;
-  const shippingFee = cartSubtotal >= freeShippingThreshold || cartSubtotal === 0 ? 0 : 99;
-  const cartTotal = Math.max(0, cartSubtotal - discountAmount + shippingFee);
-  const totalCartItems = cart.reduce((sum, item) => sum + item.qty, 0);
+  const freeShippingThreshold = pricing.freeShippingThreshold;
+  const standardShippingFee = pricing.standardShippingFee;
+  const shippingFee = 0; // Delivery charge is automatically included in product pricing
+  const cartTotal = Math.max(0, cartSubtotal - discountAmount);
+  const totalCartItems = pricedCart.reduce((sum, item) => sum + item.qty, 0);
 
   return (
     <ShopContext.Provider
@@ -662,7 +696,7 @@ export const ShopProvider = ({ children }) => {
         genderCards,
         categoriesList,
         setCategoriesList,
-        cart,
+        cart: pricedCart,
         wishlist,
         user,
         isLoggedIn,
@@ -696,7 +730,10 @@ export const ShopProvider = ({ children }) => {
         toastMessage,
         showToast,
         cartSubtotal,
+        includedDeliveryCharge,
         shippingFee,
+        standardShippingFee,
+        shippingSettings,
         cartTotal,
         totalCartItems,
         clearCart,

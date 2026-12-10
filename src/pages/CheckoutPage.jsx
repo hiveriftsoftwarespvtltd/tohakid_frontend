@@ -176,9 +176,10 @@ export default function CheckoutPage() {
     const orderPayload = {
       items: cart.map((item) => {
         const resolvedPrice =
-          item.price ||
-          item.product?.sizeVariants?.find((v) => v.size === item.size)?.price ||
-          item.product?.price ||
+          item.effectiveUnitPrice ??
+          item.price ??
+          item.product?.sizeVariants?.find((v) => v.size === item.size)?.price ??
+          item.product?.price ??
           0;
         return {
           product: item.product,
@@ -187,13 +188,14 @@ export default function CheckoutPage() {
           child1Size: item.child1Size || null,
           child2Size: item.child2Size || null,
           qty: item.qty,
+          baseUnitPrice: item.baseUnitPrice,
           price: resolvedPrice,
         };
       }),
       subtotal: cartSubtotal,
       discount: discountAmount,
-      shipping: shippingFee,
-      tax: Math.round(cartSubtotal * 0.05),
+      shipping: 0,
+      tax: Math.round((cartSubtotal - discountAmount) * 0.05),
       totalAmount: cartTotal,
       paymentMethod,
       shippingAddress: {
@@ -420,7 +422,7 @@ export default function CheckoutPage() {
                       <p className="text-[11px] text-gray-500">Size: {item.size} • Qty: {item.qty}</p>
                     </div>
                     <span className="font-mono font-bold text-gray-900 text-xs shrink-0">
-                      ₹{((item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0) * item.qty).toLocaleString('en-IN')}
+                      ₹{(item.effectiveLineTotal ?? (item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0) * item.qty).toLocaleString('en-IN')}
                     </span>
                   </div>
                 ))}
@@ -438,12 +440,6 @@ export default function CheckoutPage() {
                     <span className="font-mono font-bold">-₹{discountAmount.toLocaleString()}</span>
                   </div>
                 )}
-                <div className="flex justify-between">
-                  <span>Delivery</span>
-                  <span className="font-mono text-emerald-600 font-bold">
-                    {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
-                  </span>
-                </div>
               </div>
             </div>
           )}
@@ -852,7 +848,7 @@ export default function CheckoutPage() {
                         </p>
                       </div>
                       <span className="font-mono font-bold text-gray-900 text-xs">
-                        ₹{((item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0) * item.qty).toLocaleString('en-IN')}
+                        ₹{(item.effectiveLineTotal ?? (item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0) * item.qty).toLocaleString('en-IN')}
                       </span>
                     </div>
                   </div>
@@ -924,13 +920,6 @@ export default function CheckoutPage() {
                     <span className="font-mono font-bold">-₹{discountAmount.toLocaleString()}</span>
                   </div>
                 )}
-
-                <div className="flex justify-between">
-                  <span>Shipping Fee</span>
-                  <span className="font-mono text-gray-900 font-bold">
-                    {shippingFee === 0 ? <strong className="text-emerald-600 font-bold">FREE</strong> : `₹${shippingFee}`}
-                  </span>
-                </div>
 
                 <div className="flex justify-between items-baseline text-sm font-extrabold text-gray-900 pt-3 border-t border-gray-100">
                   <span>Total Payable</span>

@@ -14,6 +14,7 @@ import { productService } from '../services/productService';
 import { enrichProductWithVariants, findMatchedVariant, isProductSizeAvailable } from '../utils/variantStorage';
 import { getSizeAgeLabel, getSizeCompactLabel, getFullProductSizeList } from '../utils/sizeConstants';
 import { launchRazorpayMagicCheckout } from '../utils/razorpayMagicCheckout';
+import { calculateDeliveryInclusivePricing } from '../utils/pricingUtils';
 
 export default function ProductDetailPage() {
   const { id } = useParams();
@@ -28,6 +29,7 @@ export default function ProductDetailPage() {
     user,
     addresses,
     freeShippingThreshold,
+    shippingSettings,
     clearCart,
     refreshOrders,
     showToast,
@@ -278,16 +280,20 @@ export default function ProductDetailPage() {
     }
 
     setIsLaunchingMagic(true);
-    const subtotal = currentPrice * quantity;
-    const shipping = subtotal >= freeShippingThreshold ? 0 : 99;
-    const total = subtotal + shipping;
+    const pricing = calculateDeliveryInclusivePricing(
+      [{ baseUnitPrice: currentPrice, qty: quantity }],
+      shippingSettings,
+    );
+    const pricedItem = pricing.items[0];
+    const total = pricing.subtotal;
     const defaultAddr = addresses?.find((a) => a.isDefault) || addresses?.[0] || null;
 
     const singleItem = [
       {
         productId: product.id || product._id,
         name: product.name,
-        price: currentPrice,
+        baseUnitPrice: currentPrice,
+        price: pricedItem.effectiveUnitPrice,
         qty: quantity,
         size: selectedSize || 'Standard',
         child1Size: product.isSiblingSet ? child1Size : null,
