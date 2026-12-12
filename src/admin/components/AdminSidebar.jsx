@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Package, FolderTree, Layers, Award, Star,
@@ -13,15 +13,53 @@ export default function AdminSidebar() {
   const { isSidebarCollapsed, isMobileSidebarOpen, setIsMobileSidebarOpen, ordersList, returnsList } = useAdmin();
   const location = useLocation();
 
-  // Pending orders count for badge
-  const pendingOrdersCount = (ordersList || []).filter((o) => (o.orderStatus || o.status) === 'Pending').length;
-  const pendingReturnsCount = (returnsList || []).filter((r) => r.status === 'Requested' || r.status === 'Pending').length;
+  // Pending orders & returns count for badges (case-insensitive)
+  const pendingOrdersCount = (ordersList || []).filter(
+    (o) => String(o.orderStatus || o.status || '').trim().toUpperCase() === 'PENDING'
+  ).length;
+  const pendingReturnsCount = (returnsList || []).filter((r) => {
+    const s = String(r.status || '').trim().toUpperCase();
+    return s === 'REQUESTED' || s === 'PENDING';
+  }).length;
 
-  // Single-open accordion group state
-  const [openGroup, setOpenGroup] = useState('catalog');
+  const getGroupForPath = (pathname) => {
+    if (pathname.startsWith('/admin/catalog')) return 'catalog';
+    if (pathname.startsWith('/admin/orders') || pathname.startsWith('/admin/returns')) return 'orders';
+    if (pathname.startsWith('/admin/marketing')) return 'marketing';
+    if (
+      pathname.startsWith('/admin/customers') ||
+      pathname.startsWith('/admin/reviews') ||
+      pathname.startsWith('/admin/inventory') ||
+      pathname.startsWith('/admin/payments') ||
+      pathname.startsWith('/admin/reports') ||
+      pathname.startsWith('/admin/settings')
+    ) {
+      return 'operations';
+    }
+    return null;
+  };
+
+  // Single-open accordion group state, synced with active route
+  const [openGroup, setOpenGroup] = useState(() => getGroupForPath(location.pathname) || 'catalog');
+  const groupRefs = useRef({});
+
+  useEffect(() => {
+    const matched = getGroupForPath(location.pathname);
+    if (matched) {
+      setOpenGroup(matched);
+    }
+  }, [location.pathname]);
 
   const toggleGroup = (groupKey) => {
-    setOpenGroup((prev) => (prev === groupKey ? null : groupKey));
+    setOpenGroup((prev) => {
+      const next = prev === groupKey ? null : groupKey;
+      if (next) {
+        setTimeout(() => {
+          groupRefs.current[next]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 180);
+      }
+      return next;
+    });
   };
 
   const navGroups = [
@@ -112,7 +150,7 @@ export default function AdminSidebar() {
       </div>
 
       {/* Navigation Links Scrollable Body */}
-      <div className="flex-1 overflow-y-auto no-scrollbar py-4 px-3 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto sidebar-scrollbar py-4 px-3 space-y-4 pb-6">
         {navGroups.map((group, idx) => {
           // Standalone Top Level Link (Overview)
           if (group.standalone) {
@@ -158,7 +196,13 @@ export default function AdminSidebar() {
           );
 
           return (
-            <div key={idx} className="space-y-1">
+            <div
+              key={idx}
+              ref={(el) => {
+                if (group.groupKey) groupRefs.current[group.groupKey] = el;
+              }}
+              className="space-y-1"
+            >
               {!isSidebarCollapsed && (
                 <p className="px-3 text-[10px] font-extrabold tracking-widest text-slate-400/90 uppercase mb-1.5">
                   {group.heading}
@@ -245,7 +289,7 @@ export default function AdminSidebar() {
 
       {/* Footer Admin Profile Card */}
       {!isSidebarCollapsed && (
-        <div className="p-3 border-t border-slate-800/80 bg-slate-950/70 m-2 rounded-2xl flex items-center justify-between gap-3">
+        <div className="shrink-0 p-3 border-t border-slate-800/80 bg-slate-950/70 m-2 rounded-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="relative">
               <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-pink-600 to-purple-600 text-white flex items-center justify-center font-extrabold text-xs shadow-md">
@@ -270,7 +314,7 @@ export default function AdminSidebar() {
     <>
       {/* Desktop Column */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-all duration-300 z-30 ${isSidebarCollapsed ? 'w-20' : 'w-64'
+        className={`hidden lg:block shrink-0 sticky top-0 h-dvh transition-all duration-300 z-30 ${isSidebarCollapsed ? 'w-20' : 'w-64'
           }`}
       >
         {sidebarContent}

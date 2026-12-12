@@ -33,6 +33,14 @@ export const getProductVariants = (productId) => {
   return map[String(productId)] || [];
 };
 
+export const computeTotalVariantStock = (sizeVariants) => {
+  if (!Array.isArray(sizeVariants) || sizeVariants.length === 0) return 0;
+  return sizeVariants.reduce((sum, v) => {
+    if (v.isAvailable === false) return sum;
+    return sum + Math.max(0, Math.floor(Number(v.stock) || 0));
+  }, 0);
+};
+
 /**
  * Merges local sizeVariants into a product object if server didn't include them
  */
@@ -70,14 +78,17 @@ export const enrichProductWithVariants = (product) => {
     if (product.id) saveProductVariants(String(product.id), variants);
   }
 
-  // Ensure numeric prices for all variants
-  let cleanedVariants = Array.isArray(variants) ? variants.map((v) => ({
-    ...v,
-    price: Number(v.price) || 0,
-    mrp: Number(v.mrp) || Number(v.price) || 0,
-    stock: Number(v.stock ?? 10),
-    isAvailable: v.isAvailable !== false && Number(v.stock ?? 1) > 0,
-  })) : [];
+  // Ensure numeric prices & normalized stock/availability for all variants
+  let cleanedVariants = Array.isArray(variants) ? variants.map((v) => {
+    const stockVal = Math.max(0, Math.floor(Number(v.stock ?? 10)));
+    return {
+      ...v,
+      price: Number(v.price) || 0,
+      mrp: Number(v.mrp) || Number(v.price) || 0,
+      stock: stockVal,
+      isAvailable: v.isAvailable !== false && stockVal > 0,
+    };
+  }) : [];
 
   // Strictly filter to ONLY sizes chosen by admin if product.sizes is present
   if (Array.isArray(product.sizes) && product.sizes.length > 0) {
@@ -88,6 +99,9 @@ export const enrichProductWithVariants = (product) => {
   return {
     ...product,
     sizeVariants: cleanedVariants,
+    stock: cleanedVariants.length > 0
+      ? computeTotalVariantStock(cleanedVariants)
+      : Math.max(0, Math.floor(Number(product.stock ?? 0))),
   };
 };
 
@@ -106,31 +120,49 @@ export const findMatchedVariant = (sizeVariants, targetSize) => {
 };
 
 /**
- * Checks whether a given size is currently selectable / in stock on a product.
+ * Returns the exact available stock count for a specific size on a product.
  */
-export const isProductSizeAvailable = (product, sizeName) => {
-  if (!product || !sizeName) return false;
-  const targetNorm = normalizeSizeKey(sizeName);
+  export const getProductSizeStock = (product, sizeName) => {
+    if (!product) return 0;
+    const targetNorm = normalizeSizeKey(sizeName);
 
-  const hasExplicitSizes = Array.isArray(product.sizes) && product.sizes.length > 0;
-  const inSizesList = hasExplicitSizes
-    ? product.sizes.some((s) => normalizeSizeKey(s) === targetNorm)
-    : false;
+    const hasExplicitSizes = Array.isArray(product.sizes) && product.sizes.length > 0;
+    const inSizesList = hasExplicitSizes
+      ? product.sizes.some((s) => normalizeSizeKey(s) === targetNorm)
+      : false;
 
-  if (hasExplicitSizes && !inSizesList) return false;
+    if (hasExplicitSizes && targetNorm && !inSizesList) return 0;
 
-  const hasVariants = Array.isArray(product.sizeVariants) && product.sizeVariants.length > 0;
-  if (hasVariants) {
-    const v = findMatchedVariant(product.sizeVariants, sizeName);
-    if (v) {
-      return v.isAvailable !== false && Number(v.stock ?? 1) > 0;
+    const hasVariants = Array.isArray(product.sizeVariants) && product.sizeVariants.length > 0;
+    if (hasVariants) {
+      const v = targetNorm ? findMatchedVariant(product.sizeVariants, sizeName) : null;
+      if (v) {
+        if (v.isAvailable === false) return 0;
+        return Math.max(0, Math.floor(Number(v.stock ?? 0)));
+      }
+      return hasExplicitSizes ? Math.max(0, Math.floor(Number(product.stock ?? 0))) : 0;
     }
-    return hasExplicitSizes ? (product.stock ?? 1) > 0 : false;
-  }
 
-  if (hasExplicitSizes) {
-    return (product.stock ?? 1) > 0;
-  }
+    return Math.max(0, Math.floor(Number(product.stock ?? 0)));
+  };
 
-  return false;
-};
+  /**
+   * Returns the first in-stock size for a product, or falls back to its first size.
+   */
+  export const getFirstAvailableSize = (product) => {
+    if (!product) return 'Standard';
+    const sizes = Array.isArray(product.sizes) && product.sizes.length > 0
+      ? product.sizes
+      : (Array.isArray(product.sizeVariants) ? product.sizeVariants.map((v) => v.size) : []);
+    if (sizes.length === 0) return 'Standard';
+    const available = sizes.find((sz) => getProductSizeStock(product, sz) > 0);
+    return available || sizes[0];
+  };
+
+  /**
+   * Checks whether a given size is currently selectable / in stock on a product.
+   */
+  export const isProductSizeAvailable = (product, sizeName) => {
+    if (!product || !sizeName) return false;
+    return getProductSizeStock(product, sizeName) > 0;
+  };

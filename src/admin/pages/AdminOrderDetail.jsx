@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft, CheckCircle2, Clock, Truck, ShieldCheck, MapPin,
@@ -6,14 +6,59 @@ import {
 } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
 import StatusBadge from '../components/StatusBadge';
+import DelhiveryShippingPanel from '../components/DelhiveryShippingPanel';
 import InvoiceModal from '../../components/InvoiceModal';
+import { orderService } from '../../services/orderService';
 
 export default function AdminOrderDetail() {
   const { id } = useParams();
-  const { ordersList, updateOrderStatus, showToast } = useAdmin();
-  const [isInvoiceOpen, setIsInvoiceOpen] = React.useState(false);
+  const { ordersList, updateOrderStatus, syncOrderInList, showToast } = useAdmin();
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
+  const [fetchedOrder, setFetchedOrder] = useState(null);
+  const [loadingOrder, setLoadingOrder] = useState(false);
 
-  const order = ordersList.find((o) => o.id === id) || ordersList[0];
+  const listOrder = ordersList.find((o) => o.id === id);
+  const order = listOrder || fetchedOrder;
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    const fetchOrder = async () => {
+      if (!listOrder) setLoadingOrder(true);
+      try {
+        const res = await orderService.getOrderById(id);
+        if (!cancelled && res?.data) {
+          setFetchedOrder(res.data);
+          syncOrderInList?.(res.data);
+        }
+      } catch {
+        // Fallback to existing ordersList state if request fails
+      } finally {
+        if (!cancelled) setLoadingOrder(false);
+      }
+    };
+    fetchOrder();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  if (!order) {
+    return (
+      <div className="bg-white rounded-3xl p-8 border border-pink-100/80 shadow-2xs text-center space-y-3">
+        <p className="text-sm font-extrabold text-gray-900">
+          {loadingOrder ? `Loading Order #${id}...` : `Order #${id} not found`}
+        </p>
+        <Link
+          to="/admin/orders/all"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D81B60] text-white text-xs font-extrabold"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Orders
+        </Link>
+      </div>
+    );
+  }
 
   const handlePrintInvoice = () => {
     setIsInvoiceOpen(true);
@@ -51,15 +96,17 @@ export default function AdminOrderDetail() {
 
           {/* Quick Status Update */}
           <select
-            value={order.orderStatus}
+            value={(order.orderStatus || '').toUpperCase()}
             onChange={(e) => updateOrderStatus(order.id, e.target.value)}
             className="bg-[#D81B60] text-white font-extrabold text-xs px-4 py-2.5 rounded-xl border-none focus:outline-none cursor-pointer shadow-2xs"
           >
-            <option value="Pending" className="bg-white text-gray-900">Mark as Pending</option>
-            <option value="Processing" className="bg-white text-gray-900">Mark as Processing</option>
-            <option value="Shipped" className="bg-white text-gray-900">Mark as Shipped</option>
-            <option value="Delivered" className="bg-white text-gray-900">Mark as Delivered</option>
-            <option value="Cancelled" className="bg-white text-gray-900">Mark as Cancelled</option>
+            <option value="PENDING" className="bg-white text-gray-900">Mark as Pending</option>
+            <option value="CONFIRMED" className="bg-white text-gray-900">Mark as Confirmed</option>
+            <option value="PROCESSING" className="bg-white text-gray-900">Mark as Processing</option>
+            <option value="SHIPPED" className="bg-white text-gray-900">Mark as Shipped</option>
+            <option value="OUT_FOR_DELIVERY" className="bg-white text-gray-900">Mark as Out for Delivery</option>
+            <option value="DELIVERED" className="bg-white text-gray-900">Mark as Delivered</option>
+            <option value="CANCELLED" className="bg-white text-gray-900">Mark as Cancelled</option>
           </select>
         </div>
       </div>
@@ -190,6 +237,16 @@ export default function AdminOrderDetail() {
           </div>
         </div>
       </div>
+
+      {/* Delhivery B2C Forward Shipping Management */}
+      <DelhiveryShippingPanel
+        order={order}
+        onOrderUpdated={(updated) => {
+          setFetchedOrder(updated);
+          syncOrderInList?.(updated);
+        }}
+        showToast={showToast}
+      />
 
       {/* Tax Invoice Modal */}
       <InvoiceModal

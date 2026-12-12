@@ -3,9 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { Heart, Star, ShoppingBag, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { formatImageUrl } from '../utils/imageUtils';
+import { enrichProductWithVariants, getFirstAvailableSize, getProductSizeStock } from '../utils/variantStorage';
 
 export default function ProductCard({ product }) {
   const { toggleWishlist, isInWishlist, addToCart } = useShop();
+  const enrichedProduct = enrichProductWithVariants(product);
+  const firstAvailableSize = getFirstAvailableSize(enrichedProduct);
+  const firstAvailableStock = getProductSizeStock(enrichedProduct, firstAvailableSize);
+  const hasAnyStock = firstAvailableStock > 0;
   const navigate = useNavigate();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
@@ -246,14 +251,19 @@ export default function ProductCard({ product }) {
           <div className="pt-2 mt-1.5 border-t border-gray-100">
             <button
               type="button"
+              disabled={!hasAnyStock}
               onClick={(e) => {
                 e.stopPropagation();
-                addToCart(product, product.sizes?.[0] || 'Standard', 1);
+                if (!hasAnyStock) return;
+                addToCart(enrichedProduct, firstAvailableSize, 1);
               }}
-              className="no-card-nav w-full bg-[#FFF0F4] hover:bg-[#D81B60] text-[#D81B60] hover:text-white font-extrabold text-xs uppercase tracking-wider py-2.5 rounded-xl border border-pink-200/80 hover:border-transparent shadow-2xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+              className={`no-card-nav w-full font-extrabold text-xs uppercase tracking-wider py-2.5 rounded-xl border shadow-2xs transition-all flex items-center justify-center gap-1.5 ${hasAnyStock
+                  ? 'bg-[#FFF0F4] hover:bg-[#D81B60] text-[#D81B60] hover:text-white border-pink-200/80 hover:border-transparent cursor-pointer active:scale-98'
+                  : 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                }`}
             >
               <ShoppingBag className="w-3.5 h-3.5" />
-              <span>ADD TO CART</span>
+              <span>{hasAnyStock ? 'ADD TO CART' : 'OUT OF STOCK'}</span>
             </button>
           </div>
         </div>

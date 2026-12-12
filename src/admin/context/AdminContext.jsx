@@ -132,7 +132,7 @@ export const AdminProvider = ({ children }) => {
       if (Array.isArray(catRes?.data)) setCategoriesList(catRes.data);
 
       // 3. Load Orders
-      const orderRes = await orderService.getAllAdminOrders({ limit: 50 });
+      const orderRes = await orderService.getAllAdminOrders({ limit: 200 });
       if (Array.isArray(orderRes?.data)) setOrdersList(orderRes.data);
 
       // 4. Load Customers
@@ -219,14 +219,25 @@ export const AdminProvider = ({ children }) => {
     if (clean.stock !== undefined && clean.stock !== null && clean.stock !== '') {
       clean.stock = Number(clean.stock) || 0;
     }
-    if (Array.isArray(clean.sizeVariants)) {
-      clean.sizeVariants = clean.sizeVariants.map((v) => ({
-        ...v,
-        price: Number(v.price) || clean.price || 0,
-        mrp: v.mrp !== undefined && v.mrp !== '' ? (Number(v.mrp) || clean.mrp || 0) : (clean.mrp || clean.price || 0),
-        stock: v.stock !== undefined && v.stock !== '' ? (Number(v.stock) || 0) : 10,
-        isAvailable: v.isAvailable !== false,
-      }));
+    if (Array.isArray(clean.sizeVariants) && clean.sizeVariants.length > 0) {
+      clean.sizeVariants = clean.sizeVariants.map((v) => {
+        const parsedStock =
+          v.stock !== undefined && v.stock !== '' && v.stock !== null
+            ? Math.max(0, Math.floor(Number(v.stock) || 0))
+            : 10;
+        const isAvailable = v.isAvailable !== false && parsedStock > 0;
+        return {
+          ...v,
+          price: Number(v.price) || clean.price || 0,
+          mrp: v.mrp !== undefined && v.mrp !== '' ? (Number(v.mrp) || clean.mrp || 0) : (clean.mrp || clean.price || 0),
+          stock: parsedStock,
+          isAvailable,
+        };
+      });
+      clean.stock = clean.sizeVariants.reduce(
+        (sum, v) => sum + (v.isAvailable ? Math.max(0, Number(v.stock) || 0) : 0),
+        0,
+      );
     }
     return clean;
   };
@@ -244,7 +255,7 @@ export const AdminProvider = ({ children }) => {
           localStorage.setItem('tohay_admin_token', token);
           localStorage.setItem('tohay_access_token', token);
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     try {
@@ -276,7 +287,7 @@ export const AdminProvider = ({ children }) => {
           localStorage.setItem('tohay_admin_token', token);
           localStorage.setItem('tohay_access_token', token);
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     try {
@@ -376,12 +387,23 @@ export const AdminProvider = ({ children }) => {
   };
 
   // Orders
+  const syncOrderInList = (updatedOrder) => {
+    if (!updatedOrder || !updatedOrder.id) return;
+    setOrdersList((prev) => {
+      const exists = prev.some((o) => o.id === updatedOrder.id);
+      return exists
+        ? prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o))
+        : [updatedOrder, ...prev];
+    });
+  };
+
   const updateOrderStatus = async (orderId, newStatus) => {
+    const normalizedStatus = String(newStatus || '').trim().toUpperCase();
     try {
-      const res = await orderService.updateOrderStatus(orderId, newStatus);
+      const res = await orderService.updateOrderStatus(orderId, normalizedStatus);
       if (res?.data) {
-        setOrdersList((prev) => prev.map((o) => (o.id === orderId ? res.data : o)));
-        showToast(`Order #${orderId} status updated to ${newStatus}.`);
+        syncOrderInList(res.data);
+        showToast(`Order #${orderId} status updated to ${normalizedStatus}.`);
         return;
       }
     } catch (err) { }
@@ -693,6 +715,7 @@ export const AdminProvider = ({ children }) => {
         updateCategory,
         deleteCategory,
         updateOrderStatus,
+        syncOrderInList,
         adjustStock,
         updateReviewStatus,
         deleteReview,

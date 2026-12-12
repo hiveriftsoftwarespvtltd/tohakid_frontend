@@ -7,7 +7,7 @@ import {
 import { useAdmin } from '../context/AdminContext';
 import { compressImage, compressImageToFile } from '../../utils/imageCompressor';
 import { uploadService } from '../../services/uploadService';
-import { saveProductVariants, getProductVariants, enrichProductWithVariants } from '../../utils/variantStorage';
+import { saveProductVariants, getProductVariants, enrichProductWithVariants, computeTotalVariantStock } from '../../utils/variantStorage';
 import { ADMIN_YEAR_SIZES } from '../../utils/sizeConstants';
 
 export default function AdminProductForm() {
@@ -95,7 +95,7 @@ export default function AdminProductForm() {
         if (uploadedUrl) {
           newUploaded.push(uploadedUrl);
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     if (newUploaded.length > 0) {
@@ -183,14 +183,14 @@ export default function AdminProductForm() {
       const initialVariants = (Array.isArray(enriched?.sizeVariants) && enriched.sizeVariants.length > 0)
         ? enriched.sizeVariants
         : (Array.isArray(existingProd.sizes)
-            ? existingProd.sizes.map((sz) => ({
-                size: sz,
-                price: Number(existingProd.price) || 0,
-                mrp: Number(existingProd.mrp) || 0,
-                stock: 10,
-                isAvailable: true,
-              }))
-            : []);
+          ? existingProd.sizes.map((sz) => ({
+            size: sz,
+            price: Number(existingProd.price) || 0,
+            mrp: Number(existingProd.mrp) || 0,
+            stock: 10,
+            isAvailable: true,
+          }))
+          : []);
       const initialSizes = Array.isArray(existingProd.sizes) && existingProd.sizes.length > 0
         ? existingProd.sizes
         : initialVariants.map((v) => v.size);
@@ -280,15 +280,15 @@ export default function AdminProductForm() {
       const newVariants = exists
         ? currentVariants.filter((v) => v.size !== sizeTag)
         : [
-            ...currentVariants,
-            {
-              size: sizeTag,
-              price: prev.price || 0,
-              mrp: prev.mrp || 0,
-              stock: 10,
-              isAvailable: true,
-            },
-          ];
+          ...currentVariants,
+          {
+            size: sizeTag,
+            price: prev.price || 0,
+            mrp: prev.mrp || 0,
+            stock: 10,
+            isAvailable: true,
+          },
+        ];
 
       return {
         ...prev,
@@ -328,26 +328,53 @@ export default function AdminProductForm() {
     showToast(`Added size "${clean}"`);
   };
 
-  // Update a specific variant field
+  // Update a specific variant field and keep stock <-> availability + total product stock synced
   const handleVariantChange = (sizeName, field, value) => {
     setFormData((prev) => {
       const updatedVariants = (prev.sizeVariants || []).map((v) => {
-        if (v.size === sizeName) {
+          if (v.size !== sizeName) return v;
+
+          if (field === 'stock') {
+            const parsedStock = value === '' ? 0 : Math.max(0, Math.floor(Number(value) || 0));
+            return {
+              ...v,
+              stock: parsedStock,
+              isAvailable: parsedStock > 0,
+            };
+          }
+
+          if (field === 'isAvailable') {
+            const checked = Boolean(value);
+            const currentStock = Math.max(0, Math.floor(Number(v.stock) || 0));
+            return {
+              ...v,
+              isAvailable: checked,
+              stock: checked && currentStock === 0 ? 1 : currentStock,
+            };
+          }
+
           return { ...v, [field]: value };
-        }
-        return v;
-      });
-      return { ...prev, sizeVariants: updatedVariants };
+        });
+
+      const syncedStock = updatedVariants.length > 0
+        ? computeTotalVariantStock(updatedVariants)
+        : prev.stock;
+
+      return { ...prev, sizeVariants: updatedVariants, stock: syncedStock };
     });
   };
 
   // Remove variant row
   const handleRemoveVariant = (sizeName) => {
-    setFormData((prev) => ({
-      ...prev,
-      sizes: (prev.sizes || []).filter((s) => s !== sizeName),
-      sizeVariants: (prev.sizeVariants || []).filter((v) => v.size !== sizeName),
-    }));
+    setFormData((prev) => {
+      const nextVariants = (prev.sizeVariants || []).filter((v) => v.size !== sizeName);
+      return {
+        ...prev,
+        sizes: (prev.sizes || []).filter((s) => s !== sizeName),
+        sizeVariants: nextVariants,
+        stock: nextVariants.length > 0 ? computeTotalVariantStock(nextVariants) : prev.stock,
+      };
+    });
   };
 
   // Quick fill base price & MRP across all size variants
@@ -392,14 +419,22 @@ export default function AdminProductForm() {
     }
 
     if (Array.isArray(payload.sizeVariants) && payload.sizeVariants.length > 0) {
-      payload.sizeVariants = payload.sizeVariants.map((v) => ({
-        ...v,
-        price: Number(v.price) || payload.price || 0,
-        mrp: v.mrp !== undefined && v.mrp !== '' ? (Number(v.mrp) || payload.mrp || 0) : (payload.mrp || payload.price || 0),
-        stock: v.stock !== undefined && v.stock !== '' ? (Number(v.stock) || 0) : 10,
-        isAvailable: v.isAvailable !== false,
-      }));
+      payload.sizeVariants = payload.sizeVariants.map((v) => {
+        const parsedStock =
+          v.stock !== undefined && v.stock !== '' && v.stock !== null
+            ? Math.max(0, Math.floor(Number(v.stock) || 0))
+            : 10;
+        const isAvailable = v.isAvailable !== false && parsedStock > 0;
+        return {
+          ...v,
+          price: Number(v.price) || payload.price || 0,
+          mrp: v.mrp !== undefined && v.mrp !== '' ? (Number(v.mrp) || payload.mrp || 0) : (payload.mrp || payload.price || 0),
+          stock: parsedStock,
+          isAvailable,
+        };
+      });
       payload.sizes = payload.sizeVariants.map((v) => v.size);
+      payload.stock = computeTotalVariantStock(payload.sizeVariants);
       const prices = payload.sizeVariants.map((v) => Number(v.price)).filter((p) => !isNaN(p) && p > 0);
       if (prices.length > 0 && (!payload.price || payload.price === 0)) {
         payload.price = Math.min(...prices);
@@ -752,11 +787,10 @@ export default function AdminProductForm() {
                                   onChange={(e) => handleVariantChange(variant.size, 'isAvailable', e.target.checked)}
                                   className="w-4 h-4 text-[#D81B60] rounded border-gray-300 focus:ring-[#D81B60]"
                                 />
-                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                                  variant.isAvailable !== false && Number(variant.stock) > 0
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${variant.isAvailable !== false && Number(variant.stock) > 0
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-rose-100 text-rose-800'
-                                }`}>
+                                  }`}>
                                   {variant.isAvailable !== false && Number(variant.stock) > 0 ? 'Y (In Stock)' : 'N (Out of Stock)'}
                                 </span>
                               </label>
@@ -1071,16 +1105,38 @@ export default function AdminProductForm() {
 
             <div className="space-y-3">
               <div>
-                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">
-                  Quantity Available
-                </label>
-                <input
-                  type="number"
-                  placeholder="25"
-                  value={formData.stock}
-                  onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-900 mt-1"
-                />
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">
+                    Quantity Available
+                  </label>
+                  {Array.isArray(formData.sizeVariants) && formData.sizeVariants.length > 0 && (
+                    <span className="text-[10px] font-bold text-[#D81B60]">
+                      Auto-summed by size
+                    </span>
+                  )}
+                </div>
+                {Array.isArray(formData.sizeVariants) && formData.sizeVariants.length > 0 ? (
+                  <>
+                    <input
+                      type="number"
+                      readOnly
+                      value={computeTotalVariantStock(formData.sizeVariants)}
+                      className="w-full px-4 py-2.5 bg-pink-50/60 border border-pink-200 rounded-xl text-xs font-extrabold text-gray-900 mt-1 cursor-not-allowed"
+                    />
+                    <p className="text-[10px] text-gray-500 font-medium mt-1">
+                      Calculated automatically from available size stocks in the table.
+                    </p>
+                  </>
+                ) : (
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="25"
+                    value={formData.stock}
+                    onChange={(e) => setFormData({ ...formData, stock: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-900 mt-1"
+                  />
+                )}
               </div>
 
               <div className="space-y-2 pt-2">

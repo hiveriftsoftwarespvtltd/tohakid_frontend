@@ -1,26 +1,27 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  X, 
-  Trash2, 
-  Plus, 
-  Minus, 
-  ShoppingBag, 
-  Tag, 
-  ArrowRight, 
-  ArrowLeft, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Sparkles,
+import {
+  X,
+  Trash2,
+  Plus,
+  Minus,
+  ShoppingBag,
+  Tag,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  ShieldCheck,
   Zap
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { useShop } from '../context/ShopContext';
-import { formatImageUrl } from '../utils/imageUtils';
+import { formatImageUrl, getPublicHttpImageUrl } from '../utils/imageUtils';
 import { launchRazorpayMagicCheckout } from '../utils/razorpayMagicCheckout';
+import { enrichProductWithVariants, getProductSizeStock } from '../utils/variantStorage';
 
 export default function CartDrawer({ isPageMode = false }) {
   const {
+    products,
     cart,
     isCartOpen,
     setIsCartOpen,
@@ -37,7 +38,6 @@ export default function CartDrawer({ isPageMode = false }) {
     applyCoupon,
     removeCoupon,
     freeShippingThreshold,
-    isLoggedIn,
     user,
     addresses,
     clearCart,
@@ -116,16 +116,6 @@ export default function CartDrawer({ isPageMode = false }) {
 
   if (!isVisible) return null;
 
-  const closeOverlayForNavigation = () => {
-    skipHistoryBackRef.current = true;
-    pushedOverlayRef.current = false;
-    if (window.history.state?.tohayCartOverlay) {
-      const { tohayCartOverlay, ...rest } = window.history.state;
-      window.history.replaceState(rest, '', window.location.pathname + window.location.search);
-    }
-    setIsCartOpen(false);
-  };
-
   const handleClose = () => {
     if (isPageMode) {
       if (window.history.length > 1) {
@@ -138,39 +128,74 @@ export default function CartDrawer({ isPageMode = false }) {
     setIsCartOpen(false);
   };
 
-  const handleProceedCheckout = () => {
-    if (!isPageMode) {
-      closeOverlayForNavigation();
-    }
-    if (!isLoggedIn) {
-      showToast('Please sign in to proceed with checkout.');
-      navigate('/login?redirect=/checkout', { state: { from: '/checkout' } });
-      return;
-    }
-    navigate('/checkout');
+  const getItemMaxStock = (item) => {
+    const pid = item.product?.id || item.product?._id || item.productId;
+    const latest = (products || []).find(
+      (p) => String(p.id) === String(pid) || String(p._id) === String(pid),
+    );
+    const resolved = enrichProductWithVariants(latest || item.product);
+    if (!resolved) return 0;
+    return getProductSizeStock(resolved, item.size);
   };
 
   const handleMagicCheckout = async () => {
     if (cart.length === 0) return;
+
+    // Validate every cart item against latest size-wise stock before launching checkout
+    for (const item of cart) {
+      const maxStock = getItemMaxStock(item);
+      const itemName = item.product?.name || item.name || 'Item';
+      if (maxStock <= 0) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'Item Out of Stock',
+          text: `"${itemName}" (Size: ${item.size}) is currently out of stock. Please remove it from your bag to proceed.`,
+          confirmButtonColor: '#D81B60',
+        });
+        return;
+      }
+      if ((item.qty || 1) > maxStock) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'Quantity Exceeds Available Stock',
+          text: `Only ${maxStock} unit(s) available for "${itemName}" (Size: ${item.size}). Please reduce the quantity in your bag.`,
+          confirmButtonColor: '#D81B60',
+        });
+        return;
+      }
+    }
+
     setIsLaunchingMagic(true);
 
     const defaultAddr = addresses?.find((a) => a.isDefault) || addresses?.[0] || null;
-    const preparedItems = cart.map((item) => ({
-      productId: item.product?.id || item.productId || 'P1001',
-      name: item.product?.name || item.name || 'Festive Outfit',
-      price: item.price || item.product?.price || 0,
-      qty: item.qty || 1,
-      size: item.size || 'Standard',
-      image: formatImageUrl(item.product?.images?.[0] || item.product?.image || item.image || ''),
-    }));
+    const preparedItems = cart.map((item) => {
+      const unitPrice =
+        item.price ||
+        item.product?.sizeVariants?.find((v) => v.size === item.size)?.price ||
+        item.product?.price ||
+        0;
+      return {
+        productId: item.product?.id || item.productId || 'P1001',
+        name: item.product?.name || item.name || 'Festive Outfit',
+        price: unitPrice,
+        qty: item.qty || 1,
+        size: item.size || 'Standard',
+        image: getPublicHttpImageUrl(item.product, item.image || ''),
+      };
+    });
 
     await launchRazorpayMagicCheckout({
       amount: cartTotal,
+      subtotal: cartSubtotal,
+      discount: discountAmount,
+      shipping: shippingFee,
+      tax: Math.round(Math.max(0, cartSubtotal - discountAmount) * 0.05),
       items: preparedItems,
+      userId: user?._id || user?.id || '',
       customer: {
         name: user?.name || defaultAddr?.name || '',
         email: user?.email || '',
-        phone: user?.phone?.replace('+91', '').trim() || defaultAddr?.phone || '',
+        phone: user?.phone || defaultAddr?.phone || '',
       },
       shippingAddress: defaultAddr,
       notes: {
@@ -180,22 +205,26 @@ export default function CartDrawer({ isPageMode = false }) {
         setIsLaunchingMagic(false);
         await clearCart();
         await refreshOrders();
+        const confirmedOrderId = result?.order?.id || result?.order?._id || rzpOrderId;
         setIsCartOpen(false);
         Swal.fire({
           icon: 'success',
           title: '🎉 Order Placed Successfully!',
-          text: `Thank you! Your order #${result?.order?.id || rzpOrderId} has been confirmed.`,
+          text: `Thank you! Your order #${confirmedOrderId} has been confirmed.`,
           confirmButtonColor: '#D81B60',
         }).then(() => {
-          navigate('/track-order');
+          navigate(confirmedOrderId ? `/track-order?id=${confirmedOrderId}` : '/track-order');
         });
       },
       onDismiss: () => {
         setIsLaunchingMagic(false);
         showToast('Checkout paused. Your items are safe in bag.');
       },
-      onError: () => {
+      onError: (err) => {
         setIsLaunchingMagic(false);
+        if (err?.message) {
+          showToast(err.message);
+        }
       },
     });
   };
@@ -317,11 +346,15 @@ export default function CartDrawer({ isPageMode = false }) {
                     const itemImage = formatImageUrl(item.product?.images?.[0] || item.product?.image);
                     const itemUnitPrice = item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0;
                     const itemLineTotal = itemUnitPrice * item.qty;
+                    const maxStock = getItemMaxStock(item);
+                    const isAtMaxStock = item.qty >= maxStock;
+                    const exceedsStock = maxStock <= 0 || item.qty > maxStock;
 
                     return (
                       <div
                         key={idx}
-                        className="flex gap-4 p-4 bg-white rounded-2xl border border-pink-100/80 shadow-xs hover:shadow-md transition-all relative group"
+                        className={`flex gap-4 p-4 bg-white rounded-2xl border shadow-xs hover:shadow-md transition-all relative group ${exceedsStock ? 'border-rose-300 bg-rose-50/30' : 'border-pink-100/80'
+                          }`}
                       >
                         {/* Thumbnail */}
                         <div className="w-20 h-28 sm:w-24 sm:h-32 shrink-0 rounded-xl overflow-hidden bg-gray-50 border border-gray-200 p-0.5">
@@ -363,6 +396,19 @@ export default function CartDrawer({ isPageMode = false }) {
                                   Child 2: {item.child2Size}
                                 </span>
                               )}
+                              {maxStock <= 0 ? (
+                                <span className="bg-rose-100 text-rose-700 font-bold px-2 py-0.5 rounded-md">
+                                  Out of stock
+                                </span>
+                              ) : item.qty > maxStock ? (
+                                <span className="bg-rose-100 text-rose-700 font-bold px-2 py-0.5 rounded-md">
+                                  Only {maxStock} available — reduce qty
+                                </span>
+                              ) : maxStock <= 5 ? (
+                                <span className="bg-amber-50 text-amber-700 border border-amber-200 font-bold px-2 py-0.5 rounded-md">
+                                  Only {maxStock} left
+                                </span>
+                              ) : null}
                             </div>
                           </div>
 
@@ -382,8 +428,10 @@ export default function CartDrawer({ isPageMode = false }) {
                               </span>
                               <button
                                 type="button"
+                                disabled={isAtMaxStock}
                                 onClick={() => updateCartQuantity(item.product?.id || item.productId, item.size, 1)}
-                                className="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-200 transition-colors cursor-pointer"
+                                title={isAtMaxStock ? `Maximum available quantity (${maxStock}) reached` : 'Increase quantity'}
+                                className="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-200 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                                 aria-label="Increase quantity"
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -514,14 +562,6 @@ export default function CartDrawer({ isPageMode = false }) {
                     <Zap className="w-4 h-4 fill-white" />
                     <span>{isLaunchingMagic ? 'Opening Magic Checkout...' : '1-Click Magic Checkout'}</span>
                     <ArrowRight className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleProceedCheckout}
-                    className="w-full text-[11px] font-bold text-gray-500 hover:text-[#D81B60] py-1 transition-colors cursor-pointer"
-                  >
-                    Or continue with Standard Address Form →
                   </button>
 
                   <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-400 font-medium pt-1">

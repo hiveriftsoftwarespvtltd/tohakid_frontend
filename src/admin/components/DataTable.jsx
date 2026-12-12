@@ -15,8 +15,9 @@ export default function DataTable({
   onEmptyAction,
   emptyActionText = 'Add New Item',
   defaultRowsPerPage = 10,
-  selectable = true
+  selectable
 }) {
+  const showSelection = selectable !== undefined ? selectable : bulkActions.length > 0;
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [searchQuery, setSearchQuery] = useState(() => {
@@ -163,33 +164,33 @@ export default function DataTable({
         </div>
 
         {/* Selected Count & Bulk Actions */}
-        {selectedIds.length > 0 && (
-          <div className="flex items-center gap-2 bg-pink-50 border border-pink-200 px-3.5 py-1.5 rounded-xl text-xs font-bold text-[#D81B60]">
-            <span>{selectedIds.length} selected</span>
-            {bulkActions.map((action, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  action.onClick(selectedIds);
-                  setSelectedIds([]);
-                }}
-                className="ml-2 px-2.5 py-1 bg-white hover:bg-pink-100 text-[#D81B60] border border-pink-300 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer shadow-2xs"
-              >
-                {action.label}
-              </button>
-            ))}
-          </div>
-        )}
+          { showSelection && selectedIds.length > 0 && (
+            <div className="flex items-center gap-2 bg-pink-50 border border-pink-200 px-3.5 py-1.5 rounded-xl text-xs font-bold text-[#D81B60]">
+              <span>{selectedIds.length} selected</span>
+              {bulkActions.map((action, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    action.onClick(selectedIds);
+                    setSelectedIds([]);
+                  }}
+                  className="ml-2 px-2.5 py-1 bg-white hover:bg-pink-100 text-[#D81B60] border border-pink-300 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer shadow-2xs"
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
       </div>
 
       {/* Table Container */}
-      <div className="overflow-x-auto no-scrollbar">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-gray-50/70 border-b border-gray-100 text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">
-              {selectable && (
-                <th className="py-3.5 px-4 w-12 text-center">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+            <tr className="bg-gray-50/90 border-b border-gray-200/80 text-[11px] font-extrabold uppercase text-gray-500 tracking-wider">
+              {showSelection && (
+                <th className="py-3.5 px-4 w-12 text-center whitespace-nowrap">
                   <input
                     type="checkbox"
                     checked={isAllPaginatedSelected}
@@ -198,25 +199,30 @@ export default function DataTable({
                   />
                 </th>
               )}
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  className={`py-3.5 px-4 ${col.className || ''}`}
-                >
-                  {col.sortable !== false ? (
-                    <button
-                      type="button"
-                      onClick={() => handleSort(col.key)}
-                      className="inline-flex items-center gap-1 hover:text-[#D81B60] transition-colors font-extrabold cursor-pointer"
-                    >
-                      <span>{col.label}</span>
-                      <ArrowUpDown className="w-3 h-3 text-gray-400" />
-                    </button>
-                  ) : (
-                    <span>{col.label}</span>
-                  )}
-                </th>
-              ))}
+              {columns.map((col) => {
+                const isSorted = sortColumn === col.key;
+                return (
+                  <th
+                    key={col.key}
+                    className={`py-3.5 px-4 whitespace-nowrap ${col.className || ''}`}
+                  >
+                    {col.sortable !== false ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSort(col.key)}
+                        className={`inline-flex items-center gap-1.5 hover:text-[#D81B60] transition-colors font-extrabold whitespace-nowrap cursor-pointer ${
+                          isSorted ? 'text-[#D81B60]' : ''
+                        }`}
+                      >
+                        <span>{col.label}</span>
+                        <ArrowUpDown className={`w-3 h-3 shrink-0 ${isSorted ? 'text-[#D81B60]' : 'text-gray-400'}`} />
+                      </button>
+                    ) : (
+                      <span className="whitespace-nowrap">{col.label}</span>
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
 
@@ -225,7 +231,7 @@ export default function DataTable({
               // Loading Skeleton Rows
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="animate-pulse">
-                  {selectable && <td className="p-4"><div className="w-4 h-4 bg-gray-200 rounded" /></td>}
+                  {showSelection && <td className="p-4"><div className="w-4 h-4 bg-gray-200 rounded" /></td>}
                   {columns.map((col, j) => (
                     <td key={j} className="p-4">
                       <div className="h-4 bg-gray-200 rounded w-3/4" />
@@ -243,8 +249,8 @@ export default function DataTable({
                       isSelected ? 'bg-pink-50/60' : ''
                     }`}
                   >
-                    {selectable && (
-                      <td className="py-3.5 px-4 text-center">
+                    {showSelection && (
+                      <td className="py-3.5 px-4 text-center align-middle">
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -254,7 +260,7 @@ export default function DataTable({
                       </td>
                     )}
                     {columns.map((col) => (
-                      <td key={col.key} className={`py-3.5 px-4 ${col.cellClassName || ''}`}>
+                      <td key={col.key} className={`py-3.5 px-4 align-middle ${col.cellClassName || ''}`}>
                         {col.render ? col.render(row) : row[col.key] ?? '-'}
                       </td>
                     ))}
@@ -264,7 +270,7 @@ export default function DataTable({
             ) : (
               // Empty State Row
               <tr>
-                <td colSpan={columns.length + (selectable ? 1 : 0)} className="py-12 text-center">
+                <td colSpan={columns.length + (showSelection ? 1 : 0)} className="py-12 text-center">
                   <div className="max-w-xs mx-auto space-y-3">
                     <div className="w-12 h-12 bg-pink-50 rounded-2xl flex items-center justify-center text-[#D81B60] mx-auto">
                       <Inbox className="w-6 h-6 stroke-[1.8]" />
@@ -291,19 +297,19 @@ export default function DataTable({
       </div>
 
       {/* Pagination Footer */}
-      <div className="p-4 border-t border-gray-100 bg-gray-50/40">
-        <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPageChange={handlePageChange}
-          totalRecords={sortedData.length}
-          rowsPerPage={rowsPerPage}
-          onRowsPerPageChange={(newVal) => {
-            setRowsPerPage(newVal);
-            handlePageChange(1);
-          }}
-        />
-      </div>
-    </div>
-  );
+                <div className="p-4 border-t border-gray-100 bg-gray-50/40">
+                  <Pagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    onPageChange={handlePageChange}
+                    totalRecords={sortedData.length}
+                    rowsPerPage={rowsPerPage}
+                    onRowsPerPageChange={(newVal) => {
+                      setRowsPerPage(newVal);
+                      handlePageChange(1);
+                    }}
+                  />
+                </div>
+              </div>
+              );
 }

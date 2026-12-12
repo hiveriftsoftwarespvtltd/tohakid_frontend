@@ -7,34 +7,82 @@ export const loadRazorpaySdk = () => {
       resolve(true);
       return;
     }
+
+    const loadMagicSdk = () => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/magic-checkout.js';
+      script.async = true;
+      script.onload = () => resolve(Boolean(window.Razorpay));
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    };
+
     const existing = document.getElementById('razorpay-checkout-sdk');
     if (existing) {
-      existing.onload = () => resolve(true);
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
+      existing.addEventListener('load', () => done(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          settled = true;
+          loadMagicSdk();
+        },
+        { once: true },
+      );
+      setTimeout(() => {
+        if (!settled) {
+          if (window.Razorpay) {
+            done(true);
+          } else {
+            settled = true;
+            loadMagicSdk();
+          }
+        }
+      }, 3500);
       return;
     }
+
     const script = document.createElement('script');
     script.id = 'razorpay-checkout-sdk';
     script.src = 'https://checkout.razorpay.com/v1/magic-checkout.js';
     script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => {
-      // Fallback to standard checkout.js if magic-checkout CDN is blocked/delayed
-      const fallbackScript = document.createElement('script');
-      fallbackScript.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      fallbackScript.async = true;
-      fallbackScript.onload = () => resolve(true);
-      fallbackScript.onerror = () => resolve(false);
-      document.body.appendChild(fallbackScript);
-    };
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
 };
 
+const normalizeRazorpayContact = (rawPhone) => {
+  if (!rawPhone) return '';
+  const digits = String(rawPhone).replace(/\D/g, '');
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  if (digits.length > 10) return `+91${digits.slice(-10)}`;
+  return '';
+};
+
+const resolveAbsoluteLogoUrl = () => {
+  if (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)) {
+    return `${window.location.origin}/logo.png`;
+  }
+  return 'https://tohay.in/logo.png';
+};
+
 export const launchRazorpayMagicCheckout = async ({
-  amount, // Total in Rupees
+  amount, // Total payable in Rupees
+  subtotal,
+  discount = 0,
+  shipping = 0,
+  tax = 0,
   items,
   customer,
   shippingAddress,
+  userId = '',
   notes = {},
   onSuccess,
   onDismiss,
@@ -60,6 +108,12 @@ export const launchRazorpayMagicCheckout = async ({
       };
     });
 
+    const cleanContact = normalizeRazorpayContact(
+      customer?.phone || shippingAddress?.phone || '',
+    );
+    const cleanEmail = String(customer?.email || shippingAddress?.email || '').trim();
+    const cleanName = String(customer?.name || shippingAddress?.name || '').trim();
+
     const receipt = `rcpt_magic_${Date.now()}`;
     const orderRes = await paymentService.createMagicOrder(
       amount,
@@ -67,8 +121,8 @@ export const launchRazorpayMagicCheckout = async ({
       {
         ...notes,
         source: 'MagicCheckout',
-        customer_email: customer?.email || '',
-        customer_phone: customer?.phone || '',
+        customer_email: cleanEmail,
+        customer_phone: cleanContact,
       },
       formattedLineItems,
     );
@@ -82,32 +136,48 @@ export const launchRazorpayMagicCheckout = async ({
     }
 
     const orderId = orderData.id || orderData.order_id;
-    const keyId = orderData.key || 'rzp_live_TwOAEZCbNluYE3';
+    const keyId = orderData.key;
+    if (!keyId) {
+      throw new Error('Razorpay key is missing from server order response.');
+    }
+
+    const prefill = {};
+    if (cleanName) prefill.name = cleanName;
+    if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) prefill.email = cleanEmail;
+    if (cleanContact) prefill.contact = cleanContact;
+
+    const cleanNotes = {};
+    Object.entries({
+      ...notes,
+      customer_city: shippingAddress?.city || '',
+      pincode: shippingAddress?.pincode || '',
+    }).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && String(v).trim() !== '') {
+        cleanNotes[k] = String(v).slice(0, 250);
+      }
+    });
+
+    const computedSubtotal =
+      Number.isFinite(Number(subtotal)) && Number(subtotal) > 0
+        ? Number(subtotal)
+        : amount;
+    const computedTax =
+      Number.isFinite(Number(tax)) && Number(tax) > 0
+        ? Number(tax)
+        : Math.round(Math.max(0, computedSubtotal - Number(discount || 0)) * 0.05);
 
     const options = {
       key: keyId,
       amount: orderData.amount || Math.round(amount * 100),
       currency: orderData.currency || 'INR',
       name: 'Tohay Kids Festive',
-      description: `Order of ${items?.length || 1} item(s) • ₹${amount.toLocaleString()}`,
-      image: '/logo.png',
+      description: `Order of ${items?.length || 1} item(s) • ₹${Number(amount).toLocaleString('en-IN')}`,
+      image: resolveAbsoluteLogoUrl(),
       order_id: orderId,
-      one_click_checkout: true, // ⚡ Activates Razorpay Magic Checkout
+      one_click_checkout: true,
       show_coupons: true,
-      line_items: formattedLineItems,
-      config: {
-        one_click_checkout: true,
-      },
-      prefill: {
-        name: customer?.name || shippingAddress?.name || '',
-        email: customer?.email || shippingAddress?.email || '',
-        contact: customer?.phone || shippingAddress?.phone || '',
-      },
-      notes: {
-        ...(notes || {}),
-        customer_city: shippingAddress?.city || '',
-        pincode: shippingAddress?.pincode || '',
-      },
+      ...(Object.keys(prefill).length > 0 ? { prefill } : {}),
+      ...(Object.keys(cleanNotes).length > 0 ? { notes: cleanNotes } : {}),
       theme: {
         color: '#D81B60',
       },
@@ -117,17 +187,19 @@ export const launchRazorpayMagicCheckout = async ({
             razorpay_order_id: response.razorpay_order_id,
             razorpay_payment_id: response.razorpay_payment_id,
             razorpay_signature: response.razorpay_signature,
+            userId: userId || '',
             orderPayload: {
               items,
-              subtotal: amount,
-              discount: 0,
-              shipping: 0,
-              tax: 0,
+              subtotal: computedSubtotal,
+              discount: Number(discount) || 0,
+              shipping: Number(shipping) || 0,
+              tax: computedTax,
               totalAmount: amount,
+              couponCode: notes?.couponCode || '',
               shippingAddress: shippingAddress || {
-                name: customer?.name || 'Valued Customer',
-                email: customer?.email || 'parent@tohaykids.com',
-                phone: customer?.phone || '',
+                name: cleanName || 'Valued Customer',
+                email: cleanEmail || 'parent@tohaykids.com',
+                phone: cleanContact || '',
               },
             },
           };
@@ -136,18 +208,56 @@ export const launchRazorpayMagicCheckout = async ({
           const rawVerify = verifyRes?.data || verifyRes;
           const result = rawVerify?.data || rawVerify;
 
+          if (!result?.success || result?.orderCreated === false || !result?.order) {
+            const errText =
+              result?.orderError ||
+              'Payment was received, but order confirmation could not be finalized automatically.';
+            await Swal.fire({
+              icon: 'warning',
+              title: 'Order Confirmation Delayed',
+              html: `${errText}<br/><br/><strong>Payment ID:</strong> <code>${response.razorpay_payment_id}</code><br/>Please contact support with this Payment ID.`,
+              confirmButtonColor: '#D81B60',
+            });
+            if (typeof onError === 'function') {
+              onError(new Error(errText));
+            }
+            return;
+          }
+
           if (typeof onSuccess === 'function') {
             onSuccess(result, response.razorpay_order_id);
           }
         } catch (vErr) {
-          console.error('Verification notice:', vErr);
-          if (typeof onSuccess === 'function') {
-            onSuccess({ success: true, paymentId: response.razorpay_payment_id }, response.razorpay_order_id);
+          console.error('Magic Checkout verification error:', vErr);
+          await Swal.fire({
+            icon: 'error',
+            title: 'Payment Verification Issue',
+            html: `${vErr?.message || 'Unable to verify payment.'}<br/><br/><strong>Payment ID:</strong> <code>${response?.razorpay_payment_id || 'N/A'}</code>`,
+            confirmButtonColor: '#D81B60',
+          });
+          if (typeof onError === 'function') {
+            onError(vErr);
           }
         }
       },
       modal: {
-        ondismiss: function () {
+        backdropclose: false,
+        escape: true,
+        ondismiss: async function () {
+          // On mobile UPI app-switch, verify whether payment actually succeeded before dismissing
+          try {
+            const statusRes = await paymentService.getOrderPaymentStatus(orderId);
+            const statusData = statusRes?.data || statusRes;
+            if (statusData?.order && statusData?.paid) {
+              if (typeof onSuccess === 'function') {
+                onSuccess({ success: true, order: statusData.order }, orderId);
+              }
+              return;
+            }
+          } catch {
+            // Ignore status check errors on normal cancel
+          }
+
           if (typeof onDismiss === 'function') {
             onDismiss();
           }

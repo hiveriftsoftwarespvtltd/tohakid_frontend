@@ -22,7 +22,6 @@ import SalePage from './pages/SalePage';
 import ProductDetailPage from './pages/ProductDetailPage';
 import WishlistPage from './pages/WishlistPage';
 import CartPage from './pages/CartPage';
-import CheckoutPage from './pages/CheckoutPage';
 import TrackOrderPage from './pages/TrackOrderPage';
 import AboutPage from './pages/AboutPage';
 import ContactPage from './pages/ContactPage';
@@ -75,30 +74,6 @@ function ProtectedProfile({ children }) {
   return children;
 }
 
-// Protected Checkout Guard
-function ProtectedCheckout({ children }) {
-  const { isLoggedIn, showToast } = useShop();
-  const location = useLocation();
-
-  useEffect(() => {
-    if (!isLoggedIn) {
-      showToast('Please sign in to proceed with checkout.');
-    }
-  }, [isLoggedIn, showToast]);
-
-  if (!isLoggedIn) {
-    const returnTarget = location.pathname + location.search;
-    return (
-      <Navigate
-        to={`/login?redirect=${encodeURIComponent(returnTarget)}`}
-        state={{ from: returnTarget }}
-        replace
-      />
-    );
-  }
-  return children;
-}
-
 // Protected Admin Portal Guard
 function ProtectedAdminRoute({ children }) {
   const adminToken = localStorage.getItem('tohay_admin_token');
@@ -132,11 +107,10 @@ function ToastBanner() {
 // Storefront Customer Layout
 function MainLayout() {
   const { pathname } = useLocation();
-  const isCheckout = pathname === '/checkout';
   const isCartRoute = pathname === '/cart';
 
   return (
-    <div className={`min-h-screen flex flex-col bg-[#FFFDFC] ${isCheckout ? 'pb-0' : 'pb-16 md:pb-0'}`}>
+    <div className="min-h-screen flex flex-col bg-[#FFFDFC] pb-16 md:pb-0">
       <ScrollToTop />
       <Header />
       {!isCartRoute && <CartDrawer />}
@@ -144,9 +118,9 @@ function MainLayout() {
       <main className="flex-1">
         <Outlet />
       </main>
-      {!isCheckout && <Footer />}
-      {!isCheckout && <WhatsAppButton />}
-      {!isCheckout && <MobileBottomNav />}
+      <Footer />
+      <WhatsAppButton />
+      <MobileBottomNav />
     </div>
   );
 }
@@ -245,14 +219,7 @@ export default function App() {
             <Route path="/product/:id" element={<ProductDetailPage />} />
             <Route path="/wishlist" element={<WishlistPage />} />
             <Route path="/cart" element={<CartPage />} />
-            <Route
-              path="/checkout"
-              element={
-                <ProtectedCheckout>
-                  <CheckoutPage />
-                </ProtectedCheckout>
-              }
-            />
+            <Route path="/checkout" element={<Navigate to="/cart" replace />} />
             <Route
               path="/profile"
               element={

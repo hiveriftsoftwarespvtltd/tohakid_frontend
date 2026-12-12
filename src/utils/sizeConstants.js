@@ -205,4 +205,5 @@ export const BOYS_KURTA_PAJAMA_DATA = [
   { size: '32', age: '10 to 11 Years', chest: 32, length: 29.5, sleeve: 18.5, pajama: 32.5 },
   { size: '34', age: '12 to 13 Years', chest: 34, length: 30.5, sleeve: 20, pajama: 34.5 },
   { size: '36', age: '14 to 15 Years', chest: 36, length: 34, sleeve: 21, pajama: 36.5 },
+  { size: '38', age: '15 to 16 Years', chest: 38, length: 36, sleeve: 22, pajama: 38.5 },
 ];

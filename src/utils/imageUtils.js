@@ -50,3 +50,23 @@ export const formatImageUrl = (url, transformations = 'f_auto,q_auto') => {
   return `${backendBase}${cleanPath}`;
 };
 
+/**
+ * Returns the first public HTTP(S) image URL from a product for payment gateways
+ * (skips large inline base64 data: or blob: URIs that Razorpay rejects).
+ */
+export const getPublicHttpImageUrl = (product, fallbackUrl = '') => {
+  const candidates = [
+    ...(Array.isArray(product?.images) ? product.images : []),
+    product?.image,
+    fallbackUrl,
+  ].filter(Boolean);
+
+  for (const raw of candidates) {
+    const formatted = formatImageUrl(raw);
+    if (/^https?:\/\//i.test(formatted) && formatted.length <= 2000) {
+      return formatted;
+    }
+  }
+  return '';
+};
+
