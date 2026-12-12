@@ -22,11 +22,11 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
   const [deliveryInfo, setDeliveryInfo] = useState(null);
   const [loadingInfo, setLoadingInfo] = useState(false);
 
-  // Package & Charge Inputs
+  // Package & Charge Inputs (default apparel polybag: 28x22x3 cm => 370g volumetric, stays in 500g slab)
   const [weightGrams, setWeightGrams] = useState(500);
-  const [lengthCm, setLengthCm] = useState(30);
-  const [breadthCm, setBreadthCm] = useState(25);
-  const [heightCm, setHeightCm] = useState(8);
+  const [lengthCm, setLengthCm] = useState(28);
+  const [breadthCm, setBreadthCm] = useState(22);
+  const [heightCm, setHeightCm] = useState(3);
   const [shippingMode, setShippingMode] = useState('Express');
 
   // Pickup Request Inputs
@@ -376,11 +376,10 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
               <StatusBadge status={deliveryStatus} />
               {configStatus && (
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${
-                    configStatus.environment === 'production'
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${configStatus.environment === 'production'
                       ? 'bg-purple-50 text-purple-700 border-purple-200'
                       : 'bg-amber-50 text-amber-700 border-amber-200'
-                  }`}
+                    }`}
                 >
                   {configStatus.environment}
                 </span>
@@ -421,11 +420,10 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
       {/* Feedback Banner */}
       {feedback.message && (
         <div
-          className={`rounded-2xl p-3.5 flex items-start gap-2.5 text-xs font-semibold border ${
-            feedback.type === 'error'
+          className={`rounded-2xl p-3.5 flex items-start gap-2.5 text-xs font-semibold border ${feedback.type === 'error'
               ? 'bg-rose-50 border-rose-200 text-rose-700'
               : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-          }`}
+            }`}
         >
           {feedback.type === 'error' ? (
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -489,9 +487,32 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
             <Box className="w-4 h-4 text-[#D81B60]" />
             Parcel Weight & Dimensions
           </p>
-          <span className="text-[11px] text-gray-500 font-semibold">
-            Volumetric Weight: {Math.ceil(((Number(lengthCm) * Number(breadthCm) * Number(heightCm)) / 5000) * 1000) || 0}g
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] text-gray-500 font-semibold">
+              Volumetric: {Math.ceil(((Number(lengthCm) * Number(breadthCm) * Number(heightCm)) / 5000) * 1000) || 0}g ·{' '}
+              <strong className="text-gray-800">
+                Chargeable:{' '}
+                {Math.max(
+                  Number(weightGrams) || 0,
+                  Math.ceil(((Number(lengthCm) * Number(breadthCm) * Number(heightCm)) / 5000) * 1000) || 0,
+                )}g
+              </strong>
+            </span>
+            {!hasActiveDelhiveryShipment && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWeightGrams(500);
+                  setLengthCm(28);
+                  setBreadthCm(22);
+                  setHeightCm(3);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#D81B60] border border-pink-200 text-[10px] font-extrabold cursor-pointer transition-colors"
+              >
+                500g Polybag Preset
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
