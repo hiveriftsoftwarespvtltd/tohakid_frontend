@@ -9,10 +9,12 @@ import {
   AlertCircle,
   ArrowRight,
   Calendar,
-  Loader2
+  Loader2,
+  FileText,
 } from 'lucide-react';
 import { orderService } from '../services/orderService';
 import { formatImageUrl } from '../utils/imageUtils';
+import InvoiceModal from '../components/InvoiceModal';
 
 export default function TrackOrderPage() {
   const [searchParams] = useSearchParams();
@@ -23,6 +25,7 @@ export default function TrackOrderPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [searched, setSearched] = useState(false);
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
 
   const fetchOrderTracking = async (idToTrack) => {
     const cleanId = (idToTrack || '').trim().toUpperCase();
@@ -89,8 +92,8 @@ export default function TrackOrderPage() {
         completed: isPacked
       },
       {
-        label: `Dispatched via ${data.courier || 'Express Courier'}`,
-        time: isShipped ? 'In Transit' : 'Pending dispatch',
+        label: `Dispatched via ${data.deliveryProvider === 'DELHIVERY' ? 'Delhivery B2C' : (data.courier?.name || data.courier || 'Delhivery B2C')}`,
+        time: isShipped ? (data.awbNumber ? `AWB: ${data.awbNumber}` : 'In Transit') : 'Pending dispatch',
         completed: isShipped
       },
       {
@@ -110,10 +113,12 @@ export default function TrackOrderPage() {
       customerName: data.customerName || 'Valued Customer',
       status: currentStatus,
       total: data.total || data.totalAmount || 0,
-      courier: data.courier || 'BlueDart Express',
+      courier: data.deliveryProvider === 'DELHIVERY' ? 'Delhivery B2C' : (data.courier?.name || data.courier || 'Delhivery B2C'),
+      awbNumber: data.awbNumber || data.courier?.trackingNumber || '',
       estimatedDelivery: data.estimatedDelivery || (isDelivered ? 'Delivered' : '3-5 Business Days'),
       address: data.address || '',
       items: data.items || [],
+      rawOrder: { ...data, id: data.id || data.orderNumber || cleanId },
       steps
     });
   };
@@ -233,6 +238,16 @@ export default function TrackOrderPage() {
                 {trackedOrder.status}
               </span>
             </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => setIsInvoiceOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-extrabold transition-colors cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Tax Invoice PDF</span>
+              </button>
+            </div>
           </div>
 
           {/* Stepper Timeline */}
@@ -295,6 +310,12 @@ export default function TrackOrderPage() {
           </div>
         </div>
       )}
+
+      <InvoiceModal
+        isOpen={isInvoiceOpen}
+        onClose={() => setIsInvoiceOpen(false)}
+        order={trackedOrder?.rawOrder}
+      />
     </div>
   );
 }

@@ -12,6 +12,12 @@ export default function AdminSettings() {
 
   const [form, setForm] = useState({
     storeName: storeSettings.storeName,
+    legalEntityName: storeSettings.legalEntityName || 'Tohay Kids',
+    gstin: storeSettings.gstin || '08AXXPK4042L1ZU',
+    pan: storeSettings.pan || 'AXXPK4042L',
+    state: storeSettings.state || 'Rajasthan',
+    hsnCode: storeSettings.hsnCode || '6209',
+    invoicePrefix: storeSettings.invoicePrefix || 'INV-',
     contactEmail: storeSettings.contactEmail,
     supportPhone: storeSettings.supportPhone,
     address: storeSettings.address,
@@ -63,6 +69,12 @@ export default function AdminSettings() {
       setStoreSettings((prev) => ({
         ...prev,
         storeName: form.storeName,
+        legalEntityName: form.legalEntityName,
+        gstin: String(form.gstin || '').trim().toUpperCase(),
+        pan: String(form.pan || '').trim().toUpperCase(),
+        state: form.state,
+        hsnCode: form.hsnCode,
+        invoicePrefix: form.invoicePrefix,
         contactEmail: form.contactEmail,
         supportPhone: form.supportPhone,
         address: form.address,
@@ -315,15 +327,76 @@ export default function AdminSettings() {
 
         {activeTab === 'tax' && (
           <div className="space-y-4 max-w-2xl">
-            <h3 className="font-heading font-extrabold text-base text-gray-900">Government Tax Configuration</h3>
-            <div>
-              <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">GST Rate (%)</label>
-              <input
-                type="number"
-                value={form.gstTaxRate}
-                onChange={(e) => setForm({ ...form, gstTaxRate: e.target.value })}
-                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold mt-1"
-              />
+            <h3 className="font-heading font-extrabold text-base text-gray-900">Government Tax & Invoice Configuration</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">Legal Business Name</label>
+                <input
+                  type="text"
+                  value={form.legalEntityName}
+                  onChange={(e) => setForm({ ...form, legalEntityName: e.target.value })}
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">GSTIN</label>
+                <input
+                  type="text"
+                  value={form.gstin}
+                  onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                  placeholder="08AXXPK4042L1ZU"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-bold uppercase mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">PAN</label>
+                <input
+                  type="text"
+                  value={form.pan}
+                  onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
+                  placeholder="AXXPK4042L"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-bold uppercase mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">Registered State (Place of Supply)</label>
+                <input
+                  type="text"
+                  value={form.state}
+                  onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  placeholder="Rajasthan"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">GST Rate (%)</label>
+                <input
+                  type="number"
+                  value={form.gstTaxRate}
+                  onChange={(e) => setForm({ ...form, gstTaxRate: e.target.value })}
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">Default HSN Code (Kids Apparel)</label>
+                <input
+                  type="text"
+                  value={form.hsnCode}
+                  onChange={(e) => setForm({ ...form, hsnCode: e.target.value })}
+                  placeholder="6209"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-semibold mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">Invoice Number Prefix</label>
+                <input
+                  type="text"
+                  value={form.invoicePrefix}
+                  onChange={(e) => setForm({ ...form, invoicePrefix: e.target.value })}
+                  placeholder="INV-"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-semibold mt-1"
+                />
+              </div>
             </div>
           </div>
         )}

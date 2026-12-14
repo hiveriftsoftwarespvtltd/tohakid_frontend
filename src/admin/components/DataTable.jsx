@@ -2,6 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Search, ArrowUpDown, Inbox, Check } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import Pagination from './Pagination';
+import { useAdmin } from '../context/AdminContext';
+import TohayLoader from '../../components/TohayLoader';
 
 export default function DataTable({
   columns = [],
@@ -9,7 +11,8 @@ export default function DataTable({
   searchKey = 'name',
   searchPlaceholder = 'Search records...',
   bulkActions = [],
-  isLoading = false,
+  isLoading = undefined,
+  loadingText = 'Loading records...',
   emptyTitle = 'No Records Found',
   emptySub = 'Try adjusting your search or filters.',
   onEmptyAction,
@@ -17,6 +20,11 @@ export default function DataTable({
   defaultRowsPerPage = 10,
   selectable
 }) {
+  const adminCtx = useAdmin();
+  const activeLoading =
+    isLoading !== undefined
+      ? Boolean(isLoading)
+      : Boolean(adminCtx?.isLoading && (!Array.isArray(data) || data.length === 0));
   const showSelection = selectable !== undefined ? selectable : bulkActions.length > 0;
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -227,18 +235,19 @@ export default function DataTable({
           </thead>
 
           <tbody className="divide-y divide-gray-100 text-xs text-gray-700">
-            {isLoading ? (
-              // Loading Skeleton Rows
-              Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i} className="animate-pulse">
-                  {showSelection && <td className="p-4"><div className="w-4 h-4 bg-gray-200 rounded" /></td>}
-                  {columns.map((col, j) => (
-                    <td key={j} className="p-4">
-                      <div className="h-4 bg-gray-200 rounded w-3/4" />
-                    </td>
-                  ))}
-                </tr>
-              ))
+            {activeLoading ? (
+              <tr>
+                <td colSpan={columns.length + (showSelection ? 1 : 0)} className="py-10 px-4">
+                  <div className="flex flex-col items-center justify-center space-y-4">
+                    <TohayLoader size="md" text={loadingText} />
+                    <div className="w-full max-w-2xl space-y-2.5 pt-2">
+                      {[...Array(3)].map((_, idx) => (
+                        <div key={idx} className="h-3.5 bg-pink-50/80 rounded-full animate-pulse" />
+                      ))}
+                    </div>
+                  </div>
+                </td>
+              </tr>
             ) : paginatedData.length > 0 ? (
               paginatedData.map((row) => {
                 const isSelected = selectedIds.includes(row.id);

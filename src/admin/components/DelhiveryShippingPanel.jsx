@@ -11,10 +11,13 @@ import {
   Package,
   Printer,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Truck,
   X,
+  XCircle,
 } from 'lucide-react';
+import Swal from 'sweetalert2';
 import deliveryService from '../../services/deliveryService';
 import StatusBadge from './StatusBadge';
 
@@ -49,9 +52,16 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
   const [busyAction, setBusyAction] = useState('');
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
+  // Reverse Pickup (RVP) Inputs
+  const [rvpType, setRvpType] = useState('RETURN');
+  const [rvpReason, setRvpReason] = useState('');
+
   // Stable idempotency key per order/session attempt until order shipment succeeds
   const [idempotencyKey] = useState(
     () => `ship-${order?.id || 'ord'}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  );
+  const [rvpIdempotencyKey] = useState(
+    () => `rvp-${order?.id || 'ord'}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
 
   useEffect(() => {
@@ -99,11 +109,40 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
 
   const destinationPincode = currentOrder.shippingAddress?.pincode || '';
   const deliveryStatus = currentOrder.deliveryStatus || 'NOT_SHIPPED';
+  const isCancelledOrder = String(currentOrder.orderStatus || '').toUpperCase() === 'CANCELLED';
   const hasActiveDelhiveryShipment =
     currentOrder.deliveryProvider === 'DELHIVERY' &&
     Boolean(currentOrder.awbNumber) &&
     deliveryStatus !== 'NOT_SHIPPED' &&
     deliveryStatus !== 'CANCELLED';
+  const canCancelDelhiveryShipment =
+    hasActiveDelhiveryShipment &&
+    !isCancelledOrder &&
+    deliveryStatus !== 'DELIVERED' &&
+    deliveryStatus !== 'RTO';
+
+  const reverseDeliveryStatus = currentOrder.reverseDeliveryStatus || 'NOT_SHIPPED';
+  const hasActiveReverseShipment =
+    currentOrder.reverseDeliveryProvider === 'DELHIVERY' &&
+    Boolean(currentOrder.reverseAwbNumber) &&
+    reverseDeliveryStatus !== 'NOT_SHIPPED' &&
+    reverseDeliveryStatus !== 'CANCELLED';
+  const reverseEligibility = deliveryInfo?.reverseEligibility || {
+    eligible:
+      ['DELIVERED', 'RETURN_REQUESTED', 'RETURNED'].includes(
+        String(currentOrder.orderStatus || '').toUpperCase(),
+      ) || deliveryStatus === 'DELIVERED',
+    reasons: [],
+  };
+  const canCreateReversePickup =
+    !hasActiveReverseShipment &&
+    Boolean(reverseEligibility?.eligible) &&
+    !isCancelledOrder &&
+    String(currentOrder.orderStatus || '').toUpperCase() !== 'REFUNDED';
+  const canCancelReversePickup =
+    hasActiveReverseShipment &&
+    reverseDeliveryStatus !== 'DELIVERED' &&
+    reverseDeliveryStatus !== 'RTO';
 
   const pickupAlreadyRequested =
     ['SCHEDULED', 'REQUESTED', 'PICKED_UP'].includes(
@@ -323,6 +362,40 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
     }
   };
 
+  // 5B. Cancel Delhivery Shipment
+  const handleCancelShipment = async () => {
+    if (!canCancelDelhiveryShipment || busyAction) return;
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Cancel Delhivery Shipment?',
+      html: `<div style="font-size:13px;line-height:1.5">AWB: <b>${currentOrder.awbNumber}</b><br/>Order: <b>#${currentOrder.id}</b><br/><br/>This will cancel the shipment directly on Delhivery and mark the order as <b>Cancelled</b>.</div>`,
+      showCancelButton: true,
+      confirmButtonText: 'Yes, Cancel Shipment',
+      cancelButtonText: 'Keep Shipment',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!confirm.isConfirmed) return;
+
+    setBusyAction('cancel');
+    setFeedback({ type: '', message: '' });
+    try {
+      const res = await deliveryService.cancelShipment(
+        currentOrder.id,
+        'Cancelled from Admin Dashboard',
+      );
+      if (res?.data?.order) onOrderUpdated?.(res.data.order);
+      await refreshDeliveryInfoSilently();
+      setSuccess(
+        res?.message ||
+          `Delhivery shipment (AWB ${currentOrder.awbNumber}) cancelled for Order #${currentOrder.id}.`,
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   // 6 & 7. Track / Refresh Shipment Status
   const handleTrackShipment = async (forceRefresh = false) => {
     setBusyAction(forceRefresh ? 'refreshTrack' : 'track');
@@ -338,6 +411,87 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
         data?.cooldownActive
           ? data.message
           : `Tracking status: ${data?.deliveryStatus || deliveryStatus}`,
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  // 8. Reverse Pickup (RVP) Handlers
+  const handleCreateReversePickup = async () => {
+    if (!canCreateReversePickup || busyAction) return;
+    setBusyAction('createRvp');
+    setFeedback({ type: '', message: '' });
+    try {
+      const res = await deliveryService.createReversePickup({
+        orderId: currentOrder.id,
+        type: rvpType,
+        reason: rvpReason.trim() || undefined,
+        packageWeight: Number(weightGrams) || 500,
+        packageLength: Number(lengthCm) || 28,
+        packageBreadth: Number(breadthCm) || 22,
+        packageHeight: Number(heightCm) || 3,
+        shippingMode,
+        idempotencyKey: rvpIdempotencyKey,
+      });
+      if (res?.data?.order) onOrderUpdated?.(res.data.order);
+      await refreshDeliveryInfoSilently();
+      setSuccess(
+        res?.message ||
+          `Reverse Pickup created! RVP AWB: ${res?.data?.awbNumber || res?.data?.order?.reverseAwbNumber}`,
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSyncReverseTracking = async () => {
+    if (!hasActiveReverseShipment || busyAction) return;
+    setBusyAction('syncRvp');
+    setFeedback({ type: '', message: '' });
+    try {
+      const res = await deliveryService.syncReverseTracking(currentOrder.id);
+      if (res?.data?.order) onOrderUpdated?.(res.data.order);
+      await refreshDeliveryInfoSilently();
+      setSuccess(
+        `Reverse pickup status: ${res?.data?.reverseDeliveryStatus || reverseDeliveryStatus}`,
+      );
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleCancelReversePickup = async () => {
+    if (!canCancelReversePickup || busyAction) return;
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Cancel Reverse Pickup?',
+      html: `<div style="font-size:13px;line-height:1.5">RVP AWB: <b>${currentOrder.reverseAwbNumber}</b><br/>Order: <b>#${currentOrder.id}</b><br/><br/>This will cancel the scheduled customer return/exchange pickup on Delhivery.</div>`,
+      showCancelButton: true,
+      confirmButtonText: 'Yes, Cancel Reverse Pickup',
+      cancelButtonText: 'Keep RVP',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!confirm.isConfirmed) return;
+
+    setBusyAction('cancelRvp');
+    setFeedback({ type: '', message: '' });
+    try {
+      const res = await deliveryService.cancelReversePickup(
+        currentOrder.id,
+        'Cancelled from Order Details',
+      );
+      if (res?.data?.order) onOrderUpdated?.(res.data.order);
+      await refreshDeliveryInfoSilently();
+      setSuccess(
+        res?.message ||
+          `Reverse pickup (AWB ${currentOrder.reverseAwbNumber}) cancelled.`,
       );
     } catch (err) {
       setError(err);
@@ -701,6 +855,22 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
               )}
               <span>Refresh Shipment Status</span>
             </button>
+
+            {canCancelDelhiveryShipment && (
+              <button
+                type="button"
+                onClick={handleCancelShipment}
+                disabled={Boolean(busyAction)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-all cursor-pointer disabled:opacity-60"
+              >
+                {busyAction === 'cancel' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <XCircle className="w-3.5 h-3.5" />
+                )}
+                <span>Cancel Delhivery Shipment</span>
+              </button>
+            )}
           </>
         )}
       </div>
@@ -743,7 +913,7 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
       )}
 
       {/* Pickup Request Section */}
-      {hasActiveDelhiveryShipment && (
+      {hasActiveDelhiveryShipment && !isCancelledOrder && (
         <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-4 space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <p className="text-xs font-extrabold text-gray-900 flex items-center gap-1.5">
@@ -856,6 +1026,129 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Return / Exchange Reverse Pickup (RVP) Section */}
+      {(canCreateReversePickup || hasActiveReverseShipment || currentOrder.reverseAwbNumber) && (
+        <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <RotateCcw className="w-4 h-4 text-indigo-600" />
+              <div>
+                <p className="text-xs font-extrabold text-gray-900">
+                  Delhivery Return / Exchange Reverse Pickup (RVP)
+                </p>
+                <p className="text-[11px] text-gray-500 font-medium">
+                  Customer doorstep pickup to warehouse ({configStatus?.pickupLocation || 'Warehouse'}) via payment_mode: Pickup
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={reverseDeliveryStatus} />
+              {currentOrder.reverseAwbNumber && (
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-mono font-bold text-indigo-900">
+                  RVP AWB: {currentOrder.reverseAwbNumber}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {canCreateReversePickup && (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                  Pickup Type
+                </label>
+                <select
+                  value={rvpType}
+                  onChange={(e) => setRvpType(e.target.value)}
+                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-900"
+                >
+                  <option value="RETURN">Return (Refund)</option>
+                  <option value="EXCHANGE">Size / Product Exchange</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                  Return / Exchange Reason
+                </label>
+                <input
+                  type="text"
+                  value={rvpReason}
+                  onChange={(e) => setRvpReason(e.target.value)}
+                  placeholder="e.g. Size exchange 6-7Y to 8-9Y or defective item"
+                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-900"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateReversePickup}
+                disabled={Boolean(busyAction)}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+              >
+                {busyAction === 'createRvp' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                )}
+                <span>Schedule Reverse Pickup</span>
+              </button>
+            </div>
+          )}
+
+          {hasActiveReverseShipment && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSyncReverseTracking}
+                disabled={Boolean(busyAction)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-900 text-white text-xs font-extrabold hover:bg-gray-800 transition-all cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'syncRvp' ? 'animate-spin' : ''}`} />
+                <span>Sync Reverse Status</span>
+              </button>
+
+              {canCancelReversePickup && (
+                <button
+                  type="button"
+                  onClick={handleCancelReversePickup}
+                  disabled={Boolean(busyAction)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {busyAction === 'cancelRvp' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>Cancel Reverse Pickup</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {Array.isArray(currentOrder.reverseTrackingEvents) &&
+            currentOrder.reverseTrackingEvents.length > 0 && (
+              <div className="divide-y divide-indigo-100 rounded-xl border border-indigo-100 bg-white">
+                {currentOrder.reverseTrackingEvents.map((ev, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                  >
+                    <div>
+                      <p className="font-extrabold text-gray-900">{ev.status}</p>
+                      <p className="text-[11px] text-gray-600">
+                        {ev.location || 'Delhivery Network'}
+                        {ev.instructions ? ` — ${ev.instructions}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-semibold text-gray-400">
+                      {ev.timestamp ? new Date(ev.timestamp).toLocaleString() : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
         </div>
       )}
 

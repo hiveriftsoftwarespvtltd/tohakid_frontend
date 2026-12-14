@@ -35,8 +35,24 @@ export const deliveryService = {
     try {
       const blob = await apiClient.get(
         `/delivery/shipments/${encodeURIComponent(orderId)}/label/pdf${query}`,
-        { responseType: 'blob' },
+        {
+          responseType: 'blob',
+          headers: { Accept: 'application/pdf, application/json' },
+        },
       );
+      if (!(blob instanceof Blob) || blob.size === 0) {
+        throw new Error('Delhivery did not return a valid PDF label.');
+      }
+      if (blob.type && blob.type.toLowerCase().includes('application/json')) {
+        const text = await blob.text();
+        let parsed = null;
+        try {
+          parsed = text ? JSON.parse(text) : null;
+        } catch {
+          parsed = null;
+        }
+        throw new Error(parsed?.message || 'Unable to download Delhivery PDF label.');
+      }
       return blob;
     } catch (err) {
       if (err?.message && err.message !== 'API Request Failed') {
@@ -57,6 +73,34 @@ export const deliveryService = {
 
   async refreshTracking(orderId) {
     return await apiClient.post(`/delivery/track/${encodeURIComponent(orderId)}/refresh`, {});
+  },
+
+  async cancelShipment(orderId, reason = 'Cancelled from Admin Dashboard') {
+    return await apiClient.post(`/delivery/shipments/${encodeURIComponent(orderId)}/cancel`, {
+      reason,
+    });
+  },
+
+  async createReversePickup(payload) {
+    return await apiClient.post('/delivery/reverse-shipments', payload);
+  },
+
+  async syncReverseTracking(orderId) {
+    return await apiClient.post(
+      `/delivery/reverse-shipments/${encodeURIComponent(orderId)}/sync`,
+      {},
+    );
+  },
+
+  async cancelReversePickup(orderId, reason = 'Cancelled from Admin Dashboard') {
+    return await apiClient.post(
+      `/delivery/reverse-shipments/${encodeURIComponent(orderId)}/cancel`,
+      { reason },
+    );
+  },
+
+  async syncAllActive() {
+    return await apiClient.post('/delivery/sync-all', {});
   },
 };
 

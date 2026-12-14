@@ -12,7 +12,9 @@ export default function StatusBadge({ status, type = 'order' }) {
       s === 'approved' ||
       s === 'in stock' ||
       s === 'confirmed' ||
-      s === 'paid'
+      s === 'paid' ||
+      s === 'received' ||
+      s === 'returned'
     ) {
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
@@ -29,7 +31,14 @@ export default function StatusBadge({ status, type = 'order' }) {
     ) {
       return 'bg-sky-50 text-sky-700 border-sky-200';
     }
-    if (s === 'pending' || s === 'low stock' || s === 'draft' || s === 'not shipped' || s === 'cod') {
+    if (
+      s === 'pending' ||
+      s === 'low stock' ||
+      s === 'draft' ||
+      s === 'not shipped' ||
+      s === 'cod' ||
+      s === 'return requested'
+    ) {
       return 'bg-amber-50 text-amber-700 border-amber-200';
     }
     if (

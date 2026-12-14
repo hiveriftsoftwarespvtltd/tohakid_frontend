@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { products as storeProducts } from '../../data/products';
 import {
   adminCategories as seedCategories,
@@ -55,11 +55,17 @@ export const AdminProvider = ({ children }) => {
   // Settings State
   const [storeSettings, setStoreSettings] = useState({
     storeName: 'Tohay Kids Festive Wear',
+    legalEntityName: 'Tohay Kids',
+    gstin: '08AXXPK4042L1ZU',
+    pan: 'AXXPK4042L',
+    state: 'Rajasthan',
+    hsnCode: '6209',
+    invoicePrefix: 'INV-',
     contactEmail: 'tohaykids@gmail.com',
     supportPhone: '+91 92618 74142',
     currencySymbol: '₹',
     currencyCode: 'INR',
-    address: '',
+    address: '7-KHA-9 Jaipur Jawahar Nagar Sector 7, Behind Old Antra Hospital, Jaipur, Rajasthan 302004',
     freeShippingThreshold: 1499,
     standardShippingFee: 99,
     gstTaxRate: 5,
@@ -72,6 +78,9 @@ export const AdminProvider = ({ children }) => {
   });
 
   // Layout & Global States
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
@@ -122,58 +131,71 @@ export const AdminProvider = ({ children }) => {
 
 
   const fetchAdminBackendData = async () => {
+    if (!hasLoadedRef.current) {
+      setIsLoading(true);
+    } else {
+      setIsRefreshing(true);
+    }
+
     try {
-      // 1. Load Products
-      const prodRes = await productService.getProducts({ limit: 100 });
+      const results = await Promise.allSettled([
+        productService.getProducts({ limit: 100 }),
+        categoryService.getCategories(),
+        orderService.getAllAdminOrders({ limit: 200 }),
+        userService.getAllCustomers(),
+        reviewService.getAllAdminReviews(),
+        couponService.getCoupons(),
+        bannerService.getBanners(),
+        genderCardService.getGenderCards(),
+        returnService.getAllAdminReturns(),
+        paymentService.getAllAdminPayments(),
+        adminService.getDashboardMetrics(),
+        adminService.getStoreSettings(),
+      ]);
+
+      const val = (idx) => (results[idx]?.status === 'fulfilled' ? results[idx].value : null);
+
+      const prodRes = val(0);
       if (Array.isArray(prodRes?.data)) setProductsList(prodRes.data);
 
-      // 2. Load Categories
-      const catRes = await categoryService.getCategories();
+      const catRes = val(1);
       if (Array.isArray(catRes?.data)) setCategoriesList(catRes.data);
 
-      // 3. Load Orders
-      const orderRes = await orderService.getAllAdminOrders({ limit: 200 });
+      const orderRes = val(2);
       if (Array.isArray(orderRes?.data)) setOrdersList(orderRes.data);
 
-      // 4. Load Customers
-      const custRes = await userService.getAllCustomers();
+      const custRes = val(3);
       if (Array.isArray(custRes?.data)) setCustomersList(custRes.data);
 
-      // 5. Load Reviews
-      const revRes = await reviewService.getAllAdminReviews();
+      const revRes = val(4);
       if (Array.isArray(revRes?.data)) setReviewsList(revRes.data);
 
-      // 6. Load Coupons
-      const coupRes = await couponService.getCoupons();
+      const coupRes = val(5);
       if (Array.isArray(coupRes?.data)) setCouponsList(coupRes.data);
 
-      // 7. Load Banners
-      const banRes = await bannerService.getBanners();
+      const banRes = val(6);
       if (Array.isArray(banRes?.data)) setBannersList(banRes.data);
 
-      // 7b. Load Gender Collection Cards
-      try {
-        const gcRes = await genderCardService.getGenderCards();
-        if (Array.isArray(gcRes?.data)) setGenderCardsList(gcRes.data);
-      } catch (err) { }
+      const gcRes = val(7);
+      if (Array.isArray(gcRes?.data)) setGenderCardsList(gcRes.data);
 
-      // 8. Load Returns
-      const retRes = await returnService.getAllAdminReturns();
+      const retRes = val(8);
       if (Array.isArray(retRes?.data)) setReturnsList(retRes.data);
 
-      // 9. Load Payments
-      const payRes = await paymentService.getAllAdminPayments();
+      const payRes = val(9);
       if (Array.isArray(payRes?.data)) setTransactionsList(payRes.data);
 
-      // 10. Load Dashboard Metrics
-      const dashRes = await adminService.getDashboardMetrics();
+      const dashRes = val(10);
       if (dashRes?.data) setAnalyticsMetrics(dashRes.data);
 
-      // 11. Load Store Settings
-      const setRes = await adminService.getStoreSettings();
+      const setRes = val(11);
       if (setRes?.data) setStoreSettings((prev) => ({ ...prev, ...setRes.data }));
     } catch (err) {
       console.warn('Admin backend fetch warning:', err);
+    } finally {
+      hasLoadedRef.current = true;
+      setIsLoading(false);
+      setIsRefreshing(false);
     }
   };
 
@@ -403,26 +425,23 @@ export const AdminProvider = ({ children }) => {
       const res = await orderService.updateOrderStatus(orderId, normalizedStatus);
       if (res?.data) {
         syncOrderInList(res.data);
-        showToast(`Order #${orderId} status updated to ${normalizedStatus}.`);
-        return;
+        const delCancelled =
+          normalizedStatus === 'CANCELLED' &&
+          res.data.deliveryStatus === 'CANCELLED' &&
+          res.data.awbNumber;
+        showToast(
+          delCancelled
+            ? `Order #${orderId} & Delhivery AWB ${res.data.awbNumber} cancelled.`
+            : `Order #${orderId} status updated to ${normalizedStatus}.`,
+        );
+        return true;
       }
-    } catch (err) { }
-
-    setOrdersList((prev) =>
-      prev.map((order) => {
-        if (order.id === orderId) {
-          const updatedTimeline = (order.timeline || []).map((t) => {
-            if (t.status.toLowerCase() === newStatus.toLowerCase()) {
-              return { ...t, completed: true, date: new Date().toLocaleString() };
-            }
-            return t;
-          });
-          return { ...order, orderStatus: newStatus, timeline: updatedTimeline };
-        }
-        return order;
-      })
-    );
-    showToast(`Order #${orderId} status updated to ${newStatus}.`);
+      showToast(`Order #${orderId} update did not return order data.`);
+      return false;
+    } catch (err) {
+      showToast(err?.message || `Failed to update Order #${orderId} status.`);
+      return false;
+    }
   };
 
   // Stock Adjustment
@@ -645,18 +664,29 @@ export const AdminProvider = ({ children }) => {
   };
 
   // Returns
+  const syncReturnInList = (updatedReturn) => {
+    if (!updatedReturn || !updatedReturn.id) return;
+    setReturnsList((prev) => {
+      const exists = prev.some((r) => r.id === updatedReturn.id);
+      return exists
+        ? prev.map((r) => (r.id === updatedReturn.id ? { ...r, ...updatedReturn } : r))
+        : [updatedReturn, ...prev];
+    });
+  };
+
   const updateReturnStatus = async (returnId, newStatus) => {
     try {
       const res = await returnService.updateReturnStatus(returnId, newStatus);
       if (res?.data) {
-        setReturnsList((prev) => prev.map((ret) => (ret.id === returnId ? res.data : ret)));
-        showToast(`Return request #${returnId} updated to ${newStatus}.`);
-        return;
+        syncReturnInList(res.data);
+        showToast(`Return request #${returnId} updated to ${res.data.status || newStatus}.`);
+        return true;
       }
-    } catch (err) { }
-
-    setReturnsList((prev) => prev.map((ret) => (ret.id === returnId ? { ...ret, status: newStatus } : ret)));
-    showToast(`Return request #${returnId} updated to ${newStatus}.`);
+    } catch (err) {
+      showToast(err?.message || `Failed to update Return #${returnId}.`);
+      return false;
+    }
+    return false;
   };
 
   const markAllNotificationsRead = () => {
@@ -695,6 +725,8 @@ export const AdminProvider = ({ children }) => {
         analyticsMetrics,
         storeSettings,
         setStoreSettings: saveStoreSettings,
+        isLoading,
+        isRefreshing,
 
         isSidebarCollapsed,
         setIsSidebarCollapsed,
@@ -730,6 +762,7 @@ export const AdminProvider = ({ children }) => {
         updateGenderCard,
         deleteGenderCard,
         updateReturnStatus,
+        syncReturnInList,
         markAllNotificationsRead,
         refreshBackendData: fetchAdminBackendData,
       }}

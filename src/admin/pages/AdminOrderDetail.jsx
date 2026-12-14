@@ -12,7 +12,7 @@ import { orderService } from '../../services/orderService';
 
 export default function AdminOrderDetail() {
   const { id } = useParams();
-  const { ordersList, updateOrderStatus, syncOrderInList, showToast } = useAdmin();
+  const { ordersList, storeSettings, updateOrderStatus, syncOrderInList, showToast } = useAdmin();
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [fetchedOrder, setFetchedOrder] = useState(null);
   const [loadingOrder, setLoadingOrder] = useState(false);
@@ -257,6 +257,7 @@ export default function AdminOrderDetail() {
         isOpen={isInvoiceOpen}
         onClose={() => setIsInvoiceOpen(false)}
         order={order}
+        storeSettings={storeSettings}
       />
     </div>
   );

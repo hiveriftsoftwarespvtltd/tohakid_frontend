@@ -24,10 +24,20 @@ axiosInstance.interceptors.request.use(
 // Response Interceptor: Extract data payload & handle 401 authorization failures
 axiosInstance.interceptors.response.use(
   (response) => response.data,
-  (error) => {
+  async (error) => {
+    let payload = error.response?.data;
+    if (typeof Blob !== 'undefined' && payload instanceof Blob) {
+      try {
+        const text = await payload.text();
+        payload = text ? JSON.parse(text) : null;
+      } catch {
+        payload = null;
+      }
+    }
+
     const message =
-      error.response?.data?.message ||
-      (Array.isArray(error.response?.data?.errors) ? error.response.data.errors[0] : null) ||
+      payload?.message ||
+      (Array.isArray(payload?.errors) ? payload.errors[0] : null) ||
       error.message ||
       'API Request Failed';
     return Promise.reject(new Error(message));

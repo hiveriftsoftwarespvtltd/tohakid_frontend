@@ -9,6 +9,7 @@ import { useAdmin } from '../context/AdminContext';
 import StatCard from '../components/StatCard';
 import StatusBadge from '../components/StatusBadge';
 import DataTable from '../components/DataTable';
+import TohayLoader from '../../components/TohayLoader';
 
 export default function AdminDashboard() {
   const {
@@ -16,7 +17,10 @@ export default function AdminDashboard() {
     ordersList,
     productsList,
     customersList,
-    updateOrderStatus
+    updateOrderStatus,
+    isLoading,
+    isRefreshing,
+    refreshBackendData,
   } = useAdmin();
 
   const [chartTimeframe, setChartTimeframe] = useState('7 Days');
@@ -304,6 +308,17 @@ export default function AdminDashboard() {
         </div>
 
         <div className="relative z-10 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={refreshBackendData}
+            disabled={isLoading || isRefreshing}
+            className="bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-xs px-4 py-3 rounded-2xl transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            title="Refresh live dashboard data"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading || isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
+          </button>
+
           <Link
             to="/admin/catalog/add-product"
             className="bg-white hover:bg-pink-50 text-[#D81B60] font-extrabold text-xs px-5 py-3 rounded-2xl shadow-sm transition-all transform hover:-translate-y-0.5 cursor-pointer"
@@ -313,7 +328,81 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* 8 KPI Cards Grid */}
+      {isLoading ? (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Branded Loading Indicator */}
+          <div className="bg-white rounded-3xl border border-pink-100/80 shadow-2xs py-6 px-4 flex flex-col items-center justify-center">
+            <TohayLoader size="md" text="Loading live store metrics, orders & analytics..." />
+          </div>
+
+          {/* 8 KPI Skeleton Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[...Array(8)].map((_, i) => (
+              <div
+                key={i}
+                className="bg-white rounded-3xl p-5 border border-pink-100/70 shadow-2xs animate-pulse space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="h-3 w-24 bg-gray-200 rounded-full" />
+                  <div className="w-10 h-10 rounded-2xl bg-pink-50" />
+                </div>
+                <div className="h-7 w-28 bg-gray-200 rounded-lg" />
+                <div className="h-3 w-20 bg-gray-100 rounded-full" />
+              </div>
+            ))}
+          </div>
+
+          {/* Charts Skeleton */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-8 bg-white rounded-3xl p-6 border border-pink-100/70 shadow-2xs animate-pulse space-y-6">
+              <div className="flex items-center justify-between">
+                <div className="space-y-2">
+                  <div className="h-5 w-48 bg-gray-200 rounded-lg" />
+                  <div className="h-3 w-56 bg-gray-100 rounded-full" />
+                </div>
+                <div className="h-8 w-52 bg-gray-100 rounded-2xl" />
+              </div>
+              <div className="h-56 flex items-end justify-between gap-3 pt-6 pb-2 border-b border-gray-100">
+                {[45, 70, 55, 85, 60, 75, 50].map((h, idx) => (
+                  <div
+                    key={idx}
+                    style={{ height: `${h}%` }}
+                    className="flex-1 max-w-[42px] bg-pink-100/70 rounded-t-xl"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-4 space-y-6">
+              <div className="bg-white rounded-3xl p-6 border border-pink-100/70 shadow-2xs animate-pulse space-y-4">
+                <div className="h-4 w-36 bg-gray-200 rounded-lg" />
+                {[...Array(4)].map((_, idx) => (
+                  <div key={idx} className="space-y-2">
+                    <div className="h-3 w-full bg-gray-100 rounded-full" />
+                    <div className="h-2 w-full bg-gray-100 rounded-full" />
+                  </div>
+                ))}
+              </div>
+              <div className="bg-white rounded-3xl p-6 border border-pink-100/70 shadow-2xs animate-pulse space-y-3">
+                <div className="h-4 w-36 bg-gray-200 rounded-lg" />
+                <div className="h-3 w-full bg-gray-100 rounded-full" />
+                <div className="h-3 w-2/3 bg-gray-100 rounded-full" />
+              </div>
+            </div>
+          </div>
+
+          {/* Table Skeleton */}
+          <DataTable
+            columns={recentOrdersColumns}
+            data={[]}
+            isLoading={true}
+            searchKey="id"
+            searchPlaceholder="Search Recent Orders..."
+          />
+        </div>
+      ) : (
+        <>
+          {/* 8 KPI Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total Revenue"
@@ -525,6 +614,8 @@ export default function AdminDashboard() {
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
 
     </div>
