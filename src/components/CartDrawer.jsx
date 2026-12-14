@@ -170,13 +170,15 @@ export default function CartDrawer({ isPageMode = false }) {
     const defaultAddr = addresses?.find((a) => a.isDefault) || addresses?.[0] || null;
     const preparedItems = cart.map((item) => {
       const unitPrice =
-        item.price ||
-        item.product?.sizeVariants?.find((v) => v.size === item.size)?.price ||
-        item.product?.price ||
+        item.effectiveUnitPrice ??
+        item.price ??
+        item.product?.sizeVariants?.find((v) => v.size === item.size)?.price ??
+        item.product?.price ??
         0;
       return {
         productId: item.product?.id || item.productId || 'P1001',
         name: item.product?.name || item.name || 'Festive Outfit',
+        baseUnitPrice: item.baseUnitPrice,
         price: unitPrice,
         qty: item.qty || 1,
         size: item.size || 'Standard',
@@ -229,9 +231,6 @@ export default function CartDrawer({ isPageMode = false }) {
     });
   };
 
-  const freeShippingProgress = Math.min(100, Math.round((cartSubtotal / freeShippingThreshold) * 100));
-  const amountNeededForFreeShipping = freeShippingThreshold - cartSubtotal;
-
   const handleApplyCoupon = async (e) => {
     e.preventDefault();
     if (!inputCoupon.trim()) return;
@@ -283,29 +282,7 @@ export default function CartDrawer({ isPageMode = false }) {
         </button>
       </header>
 
-      {/* 2. Free Shipping Bar */}
-      <div className="shrink-0 bg-pink-50/70 px-4 py-2.5 text-xs text-center border-b border-pink-100">
-        <div className="max-w-xl mx-auto">
-          {amountNeededForFreeShipping > 0 ? (
-            <p className="text-gray-700 font-medium">
-              Add <strong className="text-[#D81B60] font-mono font-extrabold">₹{amountNeededForFreeShipping.toLocaleString()}</strong> more to unlock <strong className="text-[#D81B60]">FREE Express Shipping!</strong>
-            </p>
-          ) : (
-            <p className="text-emerald-700 font-bold flex items-center justify-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Congratulations! You have unlocked FREE Express Delivery!</span>
-            </p>
-          )}
-          <div className="w-full bg-pink-200/80 h-1.5 rounded-full mt-1.5 overflow-hidden">
-            <div
-              className="bg-[#D81B60] h-full transition-all duration-300 rounded-full"
-              style={{ width: `${freeShippingProgress}%` }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Full-Screen Scrollable Content Area */}
+      {/* 2. Full-Screen Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           {cart.length === 0 ? (
@@ -344,8 +321,13 @@ export default function CartDrawer({ isPageMode = false }) {
                 <div className="space-y-3">
                   {cart.map((item, idx) => {
                     const itemImage = formatImageUrl(item.product?.images?.[0] || item.product?.image);
-                    const itemUnitPrice = item.price || item.product?.sizeVariants?.find((v) => v.size === item.size)?.price || item.product?.price || 0;
-                    const itemLineTotal = itemUnitPrice * item.qty;
+                    const itemUnitPrice =
+                      item.effectiveUnitPrice ??
+                      item.price ??
+                      item.product?.sizeVariants?.find((v) => v.size === item.size)?.price ??
+                      item.product?.price ??
+                      0;
+                    const itemLineTotal = item.effectiveLineTotal ?? itemUnitPrice * item.qty;
                     const maxStock = getItemMaxStock(item);
                     const isAtMaxStock = item.qty >= maxStock;
                     const exceedsStock = maxStock <= 0 || item.qty > maxStock;
@@ -532,17 +514,6 @@ export default function CartDrawer({ isPageMode = false }) {
                         <span className="font-mono">-₹{discountAmount.toLocaleString()}</span>
                       </div>
                     )}
-
-                    <div className="flex justify-between">
-                      <span>Express Shipping</span>
-                      <span className="font-mono text-gray-900">
-                        {shippingFee === 0 ? (
-                          <strong className="text-emerald-600 font-extrabold">FREE</strong>
-                        ) : (
-                          `₹${shippingFee}`
-                        )}
-                      </span>
-                    </div>
 
                     <div className="flex justify-between items-baseline text-base font-extrabold text-gray-900 pt-3 border-t border-gray-100">
                       <span>Total Amount</span>

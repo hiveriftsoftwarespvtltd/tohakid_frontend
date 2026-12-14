@@ -179,14 +179,18 @@ export default function AdminOrderDetail() {
                 <span>Subtotal:</span>
                 <span className="text-gray-900 font-bold">₹{order.subtotal?.toLocaleString('en-IN')}</span>
               </div>
-              <div className="flex justify-between text-emerald-600">
-                <span>Discount Applied:</span>
-                <span className="font-bold">-₹{order.discount?.toLocaleString('en-IN')}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Shipping Fee:</span>
-                <span className="text-gray-900 font-bold">{order.shipping === 0 ? 'FREE' : `₹${order.shipping}`}</span>
-              </div>
+              {order.discount > 0 && (
+                <div className="flex justify-between text-emerald-600">
+                  <span>Discount Applied:</span>
+                  <span className="font-bold">-₹{order.discount?.toLocaleString('en-IN')}</span>
+                </div>
+              )}
+              {order.shipping > 0 && (
+                <div className="flex justify-between">
+                  <span>Shipping Fee:</span>
+                  <span className="text-gray-900 font-bold">₹{order.shipping?.toLocaleString('en-IN')}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>GST Tax (5%):</span>
                 <span className="text-gray-900 font-bold">₹{order.tax?.toLocaleString('en-IN')}</span>

@@ -20,6 +20,7 @@ import {
 } from '../utils/variantStorage';
 import { getSizeAgeLabel, getSizeCompactLabel, getFullProductSizeList } from '../utils/sizeConstants';
 import { launchRazorpayMagicCheckout } from '../utils/razorpayMagicCheckout';
+import { calculateDeliveryInclusivePricing } from '../utils/pricingUtils';
 
 export default function ProductDetailPage() {
   const { id } = useParams();
@@ -34,7 +35,7 @@ export default function ProductDetailPage() {
     isLoggedIn,
     user,
     addresses,
-    freeShippingThreshold,
+    shippingSettings,
     refreshOrders,
     showToast,
   } = useShop();
@@ -324,24 +325,30 @@ export default function ProductDetailPage() {
         return;
       }
 
-      setIsLaunchingMagic(true);
-      const subtotal = currentPrice * quantity;
-      const shipping = subtotal >= freeShippingThreshold ? 0 : 99;
-      const total = subtotal + shipping;
-      const defaultAddr = addresses?.find((a) => a.isDefault) || addresses?.[0] || null;
+    setIsLaunchingMagic(true);
+    const pricing = calculateDeliveryInclusivePricing(
+      [{ baseUnitPrice: currentPrice, qty: quantity }],
+      shippingSettings,
+    );
+    const pricedItem = pricing.items[0];
+    const subtotal = pricing.subtotal;
+    const shipping = 0;
+    const total = pricing.subtotal;
+    const defaultAddr = addresses?.find((a) => a.isDefault) || addresses?.[0] || null;
 
-      const singleItem = [
-        {
-          productId: product.id || product._id,
-          name: product.name,
-          price: currentPrice,
-          qty: quantity,
-          size: selectedSize || 'Standard',
-          child1Size: product.isSiblingSet ? child1Size : null,
-          child2Size: product.isSiblingSet ? child2Size : null,
-          image: getPublicHttpImageUrl(product),
-        },
-      ];
+    const singleItem = [
+      {
+        productId: product.id || product._id,
+        name: product.name,
+        baseUnitPrice: currentPrice,
+        price: pricedItem.effectiveUnitPrice,
+        qty: quantity,
+        size: selectedSize || 'Standard',
+        child1Size: product.isSiblingSet ? child1Size : null,
+        child2Size: product.isSiblingSet ? child2Size : null,
+        image: getPublicHttpImageUrl(product),
+      },
+    ];
 
       await launchRazorpayMagicCheckout({
         amount: total,
