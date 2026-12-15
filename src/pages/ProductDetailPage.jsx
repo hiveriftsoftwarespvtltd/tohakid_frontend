@@ -3,14 +3,16 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Star, Heart, ShoppingBag, Truck, ShieldCheck, RefreshCw,
   Ruler, Share2, Check, MapPin, ChevronRight, Tag, Info,
-  ZoomIn, ZoomOut, Maximize2, X, ChevronLeft, Zap
+  ZoomIn, ZoomOut, Maximize2, X, ChevronLeft, Zap, CheckCircle2
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import Swal from 'sweetalert2';
 import ProductCard from '../components/ProductCard';
 import SizeGuideModal from '../components/SizeGuideModal';
+import WriteReviewModal from '../components/WriteReviewModal';
 import { formatImageUrl, getPublicHttpImageUrl } from '../utils/imageUtils';
 import { productService } from '../services/productService';
+import { reviewService } from '../services/reviewService';
 import {
   enrichProductWithVariants,
   findMatchedVariant,
@@ -33,6 +35,7 @@ export default function ProductDetailPage() {
     isInWishlist,
     setIsCartOpen,
     isLoggedIn,
+    completeAuthSession,
     user,
     addresses,
     shippingSettings,
@@ -43,6 +46,44 @@ export default function ProductDetailPage() {
   const [remoteProduct, setRemoteProduct] = useState(null);
   const [variantUpdateTrigger, setVariantUpdateTrigger] = useState(0);
   const [isLaunchingMagic, setIsLaunchingMagic] = useState(false);
+  const [productReviews, setProductReviews] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewEligibility, setReviewEligibility] = useState(null);
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
+  const reviewsSectionRef = useRef(null);
+
+  const loadProductReviews = async (prodId) => {
+    if (!prodId) return;
+    setReviewsLoading(true);
+    try {
+      const res = await reviewService.getProductReviews(prodId);
+      setProductReviews(Array.isArray(res?.data) ? res.data : []);
+    } catch {
+      setProductReviews([]);
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!id) return;
+    loadProductReviews(id);
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || !isLoggedIn) {
+      setReviewEligibility(null);
+      return;
+    }
+    reviewService
+      .getReviewEligibility(id)
+      .then((res) => {
+        setReviewEligibility(res?.data || null);
+      })
+      .catch(() => {
+        setReviewEligibility(null);
+      });
+  }, [id, isLoggedIn]);
 
   // Load single product fresh from API if available
   useEffect(() => {
@@ -366,12 +407,19 @@ export default function ProductDetailPage() {
         shippingAddress: defaultAddr,
         onSuccess: async (result, rzpOrderId) => {
           setIsLaunchingMagic(false);
+          if (!isLoggedIn && result?.auth?.accessToken && result?.auth?.user) {
+            await completeAuthSession(result.auth);
+          }
           await refreshOrders();
           const confirmedOrderId = result?.order?.id || result?.order?._id || rzpOrderId;
           Swal.fire({
             icon: 'success',
             title: '🎉 Order Placed Successfully!',
-            text: `Thank you! Your order #${confirmedOrderId} has been confirmed.`,
+            text: `Thank you! Your order #${confirmedOrderId} has been confirmed.${
+              !isLoggedIn && result?.auth?.user?.phone
+                ? ` Signed in with ${result.auth.user.phone}.`
+                : ''
+            }`,
             confirmButtonColor: '#D81B60',
           }).then(() => {
             navigate(confirmedOrderId ? `/track-order?id=${confirmedOrderId}` : '/track-order');
@@ -537,7 +585,14 @@ export default function ProductDetailPage() {
               </h1>
 
               {/* Ratings */}
-              <div className="flex items-center gap-2 sm:gap-3 mt-1.5 text-[11px] sm:text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('reviews');
+                  reviewsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="flex items-center gap-2 sm:gap-3 mt-1.5 text-[11px] sm:text-xs hover:opacity-80 transition-opacity cursor-pointer"
+              >
                 <div className="flex items-center text-amber-400">
                   {[...Array(5)].map((_, i) => (
                     <Star key={i} className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${i < Math.floor(product.rating) ? 'fill-amber-400' : 'text-gray-300'}`} />
@@ -545,8 +600,10 @@ export default function ProductDetailPage() {
                 </div>
                 <span className="font-bold text-gray-700">{product.rating} / 5.0</span>
                 <span className="text-gray-300">|</span>
-                <span className="text-gray-500">{product.reviewsCount} Customer Reviews</span>
-              </div>
+                <span className="text-pink-600 font-bold underline decoration-pink-200 underline-offset-2">
+                  {productReviews.length > 0 ? productReviews.length : (product.reviewsCount || 0)} Customer Reviews
+                </span>
+              </button>
             </div>
 
             {/* Pricing Box */}
@@ -823,22 +880,38 @@ export default function ProductDetailPage() {
           </div>
         </div>
 
-        {/* Tabs: Description, Fabric & Care, Delivery */}
-        <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 border border-pink-100 shadow-2xs space-y-4 sm:space-y-6">
-          <div className="flex border-b border-gray-200 gap-6 sm:gap-8 text-xs sm:text-sm font-bold">
+        {/* Tabs: Description, Fabric & Care, Customer Reviews */}
+        <div
+          ref={reviewsSectionRef}
+          className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 border border-pink-100 shadow-2xs space-y-4 sm:space-y-6"
+        >
+          <div className="flex border-b border-gray-200 gap-6 sm:gap-8 text-xs sm:text-sm font-bold overflow-x-auto no-scrollbar">
             <button
+              type="button"
               onClick={() => setActiveTab('description')}
-              className={`pb-2.5 sm:pb-3 transition-colors border-b-2 cursor-pointer ${activeTab === 'description' ? 'border-pink-600 text-pink-600 font-extrabold' : 'border-transparent text-gray-500'
+              className={`pb-2.5 sm:pb-3 transition-colors border-b-2 cursor-pointer whitespace-nowrap ${activeTab === 'description' ? 'border-pink-600 text-pink-600 font-extrabold' : 'border-transparent text-gray-500'
                 }`}
             >
               Product Details
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('fabric')}
-              className={`pb-2.5 sm:pb-3 transition-colors border-b-2 cursor-pointer ${activeTab === 'fabric' ? 'border-pink-600 text-pink-600 font-extrabold' : 'border-transparent text-gray-500'
+              className={`pb-2.5 sm:pb-3 transition-colors border-b-2 cursor-pointer whitespace-nowrap ${activeTab === 'fabric' ? 'border-pink-600 text-pink-600 font-extrabold' : 'border-transparent text-gray-500'
                 }`}
             >
               Fabric & Care
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reviews')}
+              className={`pb-2.5 sm:pb-3 transition-colors border-b-2 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${activeTab === 'reviews' ? 'border-pink-600 text-pink-600 font-extrabold' : 'border-transparent text-gray-500'
+                }`}
+            >
+              <span>Customer Reviews</span>
+              <span className="px-2 py-0.5 text-[10px] font-black rounded-full bg-pink-50 text-[#D81B60]">
+                {productReviews.length}
+              </span>
             </button>
           </div>
 
@@ -852,11 +925,126 @@ export default function ProductDetailPage() {
                 <li>Style Fit: Regular Kids Comfort Fit</li>
               </ul>
             </div>
-          ) : (
+          ) : activeTab === 'fabric' ? (
             <div className="space-y-3 text-xs md:text-sm text-gray-700 leading-relaxed">
               <p><strong>Fabric Specification:</strong> {product.fabric}</p>
               <p><strong>Washing & Maintenance:</strong> {product.care}</p>
               <p className="text-gray-500 text-xs">Note: Handcrafted zari and metallic thread borders require gentle care to maintain shine.</p>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Review Summary + Write Review CTA */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-pink-50/50 rounded-2xl border border-pink-100">
+                <div className="flex items-center gap-4">
+                  <div className="text-center px-3 py-2 bg-white rounded-2xl border border-pink-100 shadow-2xs">
+                    <p className="text-2xl font-black text-gray-900">
+                      {productReviews.length > 0
+                        ? (
+                            productReviews.reduce((s, r) => s + Number(r.rating || 0), 0) /
+                            productReviews.length
+                          ).toFixed(1)
+                        : Number(product.rating || 5).toFixed(1)}
+                    </p>
+                    <div className="flex items-center justify-center text-amber-400 mt-0.5">
+                      {[...Array(5)].map((_, i) => (
+                        <Star key={i} className="w-3 h-3 fill-amber-400" />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-extrabold text-gray-900">
+                      {productReviews.length > 0
+                        ? `${productReviews.length} Verified Customer Review${productReviews.length > 1 ? 's' : ''}`
+                        : 'No Reviews Yet'}
+                    </p>
+                    <p className="text-[11px] text-gray-500">
+                      Reviews are verified from customers who received this outfit.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="shrink-0">
+                  {reviewEligibility?.canReview ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsReviewModalOpen(true)}
+                      className="px-4 py-2.5 bg-[#D81B60] hover:bg-[#C2185B] text-white rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                    >
+                      <Star className="w-3.5 h-3.5 fill-white" />
+                      <span>Write a Review</span>
+                    </button>
+                  ) : reviewEligibility?.alreadyReviewed ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-extrabold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>You Reviewed This Outfit</span>
+                    </span>
+                  ) : isLoggedIn ? (
+                    <span className="text-[11px] font-semibold text-gray-500 block">
+                      Review unlocks once your order is delivered
+                    </span>
+                  ) : (
+                    <Link
+                      to={`/login?redirect=${encodeURIComponent(`/product/${product.id || product._id}`)}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-pink-50 text-[#D81B60] border border-pink-200 rounded-xl text-xs font-extrabold transition-colors"
+                    >
+                      <span>Sign in after delivery to review</span>
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {/* Reviews Feed */}
+              {reviewsLoading ? (
+                <p className="text-xs text-gray-500">Loading verified reviews...</p>
+              ) : productReviews.length === 0 ? (
+                <div className="p-6 text-center bg-gray-50/70 rounded-2xl border border-gray-100 text-xs text-gray-500">
+                  Be the first verified parent to review <strong>{product.name}</strong> after delivery!
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {productReviews.map((rev) => (
+                    <div
+                      key={rev.id || rev._id}
+                      className="p-4 rounded-2xl bg-gray-50/60 border border-gray-200/70 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 text-amber-400">
+                          {[...Array(5)].map((_, idx) => (
+                            <Star
+                              key={idx}
+                              className={`w-3.5 h-3.5 ${
+                                idx < Number(rev.rating || 0) ? 'fill-amber-400' : 'text-gray-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        {rev.isVerifiedPurchase && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Verified Purchase</span>
+                          </span>
+                        )}
+                      </div>
+                      {rev.title && (
+                        <p className="font-extrabold text-gray-900">{rev.title}</p>
+                      )}
+                      <p className="text-gray-600 leading-relaxed">{rev.comment}</p>
+                      <div className="flex items-center justify-between pt-1 text-[11px] text-gray-400 font-medium">
+                        <span className="font-bold text-gray-700">{rev.customerName || 'Parent'}</span>
+                        <span>
+                          {rev.createdAt
+                            ? new Date(rev.createdAt).toLocaleDateString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })
+                            : ''}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -879,6 +1067,36 @@ export default function ProductDetailPage() {
           onClose={() => setIsSizeGuideOpen(false)}
           category={product?.category || 'Alia Kurti with Afgani'}
           product={product}
+        />
+
+        {/* Write Review Modal (Verified Delivered Buyers) */}
+        <WriteReviewModal
+          isOpen={isReviewModalOpen}
+          onClose={() => setIsReviewModalOpen(false)}
+          product={{
+            productId: product.id || product._id,
+            name: product.name,
+            image: images[0],
+          }}
+          onSubmitted={(created) => {
+            if (created) {
+              setProductReviews((prev) => [created, ...prev]);
+              setReviewEligibility((prev) => ({
+                ...(prev || {}),
+                hasDeliveredPurchase: true,
+                alreadyReviewed: true,
+                canReview: false,
+                existingReview: created,
+              }));
+              productService
+                .getProductById(id)
+                .then((res) => {
+                  if (res?.data) setRemoteProduct(res.data);
+                })
+                .catch(() => {});
+              showToast('Thank you! Your verified review has been published.');
+            }
+          }}
         />
 
         {/* Fullscreen Lightbox Image Zoom Modal */}

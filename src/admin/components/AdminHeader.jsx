@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Menu, Bell, ExternalLink, User, Settings, LogOut,
+  Menu, Bell, ExternalLink, User, LogOut,
   ChevronDown, CheckCircle, Package, AlertTriangle, MessageSquare, Shield
 } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
@@ -174,15 +174,6 @@ export default function AdminHeader() {
                 <p className="text-xs font-extrabold text-gray-900">{storeSettings.adminProfile.name}</p>
                 <p className="text-[10px] text-gray-500 font-medium truncate">{storeSettings.adminProfile.email}</p>
               </div>
-
-              <Link
-                to="/admin/settings"
-                onClick={() => setShowProfileMenu(false)}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 hover:bg-pink-50 hover:text-[#D81B60] transition-colors"
-              >
-                <Settings className="w-4 h-4 text-gray-500" />
-                <span>Store Settings</span>
-              </Link>
 
               <button
                 type="button"

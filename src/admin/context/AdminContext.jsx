@@ -87,17 +87,24 @@ export const AdminProvider = ({ children }) => {
         return {};
       }
     })(),
-    adminProfile: {
-      name: 'Admin (Tohay Store)',
-      email: 'tohaykids@gmail.com',
-      role: 'Admin',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-    },
+    adminProfile: (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('tohay_admin_user') || 'null');
+        return {
+          name: saved?.name || 'Admin',
+          email: saved?.email || '',
+          role: 'Admin',
+        };
+      } catch {
+        return { name: 'Admin', email: '', role: 'Admin' };
+      }
+    })(),
   });
 
   // Layout & Global States
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const hasLoadedRef = useRef(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -205,6 +212,78 @@ export const AdminProvider = ({ children }) => {
 
       const dashRes = val(10);
       if (dashRes?.data) setAnalyticsMetrics(dashRes.data);
+
+      // Refresh logged-in admin identity cleanly if available
+      try {
+        const meRes = await authService.getMe();
+        if (meRes?.data && String(meRes.data.role || '').toUpperCase() === 'ADMIN') {
+          const liveProfile = {
+            name: meRes.data.name || 'Admin',
+            email: meRes.data.email || '',
+            role: 'Admin',
+          };
+          localStorage.setItem('tohay_admin_user', JSON.stringify({ name: liveProfile.name, email: liveProfile.email }));
+          setStoreSettings((prev) => ({ ...prev, adminProfile: liveProfile }));
+        }
+      } catch {
+        // keep cached admin identity
+      }
+
+      // Build live operational notifications from actual backend state
+      const liveOrders = Array.isArray(orderRes?.data) ? orderRes.data : [];
+      const liveProducts = Array.isArray(prodRes?.data) ? prodRes.data : [];
+      const liveReturns = Array.isArray(retRes?.data) ? retRes.data : [];
+      const nextNotifs = [];
+
+      const actionOrders = liveOrders.filter((o) => {
+        const st = String(o?.orderStatus || '').trim().toUpperCase();
+        return st === 'PENDING' || st === 'CONFIRMED' || st === 'PROCESSING';
+      });
+      if (actionOrders.length > 0) {
+        nextNotifs.push({
+          id: 'notif-orders',
+          type: 'order',
+          title: `${actionOrders.length} order(s) awaiting fulfillment`,
+          message: `Latest: #${actionOrders[0].id} (${actionOrders[0].customerName || 'Customer'})`,
+          time: actionOrders[0].createdAt
+            ? new Date(actionOrders[0].createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : 'Live',
+          read: false,
+        });
+      }
+
+      const lowStockProds = liveProducts.filter((p) => {
+        const limit = p?.lowStockThreshold !== undefined ? Number(p.lowStockThreshold) : 10;
+        return Number(p?.stock || 0) <= limit;
+      });
+      if (lowStockProds.length > 0) {
+        nextNotifs.push({
+          id: 'notif-stock',
+          type: 'stock',
+          title: `${lowStockProds.length} product(s) low on stock`,
+          message: `${lowStockProds[0].name} (${lowStockProds[0].stock || 0} left)`,
+          time: 'Live',
+          read: false,
+        });
+      }
+
+      const openReturns = liveReturns.filter((r) => {
+        const st = String(r?.status || '').trim().toUpperCase();
+        return st === 'REQUESTED' || st === 'PENDING';
+      });
+      if (openReturns.length > 0) {
+        nextNotifs.push({
+          id: 'notif-returns',
+          type: 'return',
+          title: `${openReturns.length} pending return request(s)`,
+          message: `Order #${openReturns[0].orderId}`,
+          time: 'Live',
+          read: false,
+        });
+      }
+
+      setNotificationsList(nextNotifs);
+      setLastSyncedAt(new Date().toISOString());
 
       const setRes = val(11);
       if (setRes?.data) {
@@ -480,27 +559,28 @@ export const AdminProvider = ({ children }) => {
     }
   };
 
-  // Stock Adjustment
-  const adjustStock = async (productId, adjustmentQty, reason = 'Manual Adjustment') => {
-    try {
-      const res = await adminService.adjustStock(productId, adjustmentQty, reason);
-      if (res?.data) {
-        setProductsList((prev) => prev.map((p) => (p.id === productId ? res.data : p)));
-        showToast(`Stock updated for Product #${productId} (${adjustmentQty > 0 ? '+' : ''}${adjustmentQty} units).`);
-        return;
-      }
-    } catch (err) { }
+  // Stock Adjustment (supports total or size-wise stock + exact count + reorder threshold)
+  const adjustStock = async (productId, payloadOrQty, reason = 'Manual Adjustment') => {
+    const payload =
+      typeof payloadOrQty === 'object' && payloadOrQty !== null
+        ? payloadOrQty
+        : { adjustment: payloadOrQty, reason };
 
-    setProductsList((prev) =>
-      prev.map((p) => {
-        if (p.id === productId) {
-          const newQty = Math.max(0, (p.stock || 0) + adjustmentQty);
-          return { ...p, stock: newQty };
-        }
-        return p;
-      })
-    );
-    showToast(`Stock updated for Product #${productId} (${adjustmentQty > 0 ? '+' : ''}${adjustmentQty} units).`);
+    try {
+      const res = await adminService.adjustStock(productId, payload);
+      if (res?.data) {
+        setProductsList((prev) =>
+          prev.map((p) => (p.id === productId ? { ...p, ...res.data } : p)),
+        );
+        const sizeNote = payload.size ? ` [${payload.size}]` : '';
+        showToast(`Stock updated for Product #${productId}${sizeNote}.`);
+        return res;
+      }
+      throw new Error('Stock update did not return product data.');
+    } catch (err) {
+      showToast(err?.message || `Failed to update stock for Product #${productId}.`);
+      throw err;
+    }
   };
 
   // Reviews
@@ -831,6 +911,7 @@ export const AdminProvider = ({ children }) => {
         removeCustomSizeOption,
         isLoading,
         isRefreshing,
+        lastSyncedAt,
 
         isSidebarCollapsed,
         setIsSidebarCollapsed,

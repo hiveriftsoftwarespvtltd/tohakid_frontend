@@ -4,13 +4,14 @@ import {
   LayoutDashboard, Package, FolderTree, Layers, Award, Star,
   ShoppingBag, Clock, RefreshCw, Truck, CheckCircle2, XCircle, RotateCcw,
   Users, MessageSquare, Ticket, LayoutTemplate, Warehouse,
-  CreditCard, TrendingUp, Sliders, ChevronDown, ChevronRight, X, Sparkles, UserCheck, Camera, Tag, User
+  CreditCard, TrendingUp, ChevronDown, ChevronRight, X, Sparkles, UserCheck, Camera, Tag, User
 } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
 import logoImg from '../../assets/logo.png';
 
 export default function AdminSidebar() {
-  const { isSidebarCollapsed, isMobileSidebarOpen, setIsMobileSidebarOpen, ordersList, returnsList } = useAdmin();
+  const { isSidebarCollapsed, isMobileSidebarOpen, setIsMobileSidebarOpen, ordersList, returnsList, storeSettings } = useAdmin();
+  const adminProfile = storeSettings?.adminProfile || {};
   const location = useLocation();
 
   // Pending orders & returns count for badges (case-insensitive)
@@ -31,8 +32,7 @@ export default function AdminSidebar() {
       pathname.startsWith('/admin/reviews') ||
       pathname.startsWith('/admin/inventory') ||
       pathname.startsWith('/admin/payments') ||
-      pathname.startsWith('/admin/reports') ||
-      pathname.startsWith('/admin/settings')
+      pathname.startsWith('/admin/reports')
     ) {
       return 'operations';
     }
@@ -125,8 +125,7 @@ export default function AdminSidebar() {
         { name: 'Customer Reviews', path: '/admin/reviews', icon: MessageSquare },
         { name: 'Inventory Stock', path: '/admin/inventory', icon: Warehouse },
         { name: 'Transactions Logs', path: '/admin/payments', icon: CreditCard },
-        { name: 'Sales Reports', path: '/admin/reports', icon: TrendingUp },
-        { name: 'Store Settings', path: '/admin/settings', icon: Sliders }
+        { name: 'Sales Reports', path: '/admin/reports', icon: TrendingUp }
       ]
     }
   ];
@@ -299,10 +298,12 @@ export default function AdminSidebar() {
             </div>
             <div className="overflow-hidden text-left">
               <p className="text-xs font-bold text-white truncate flex items-center gap-1">
-                <span>Admin</span>
+                <span>{adminProfile.name || 'Admin'}</span>
                 <UserCheck className="w-3 h-3 text-emerald-400 shrink-0" />
               </p>
-              <p className="text-[10px] text-slate-400 truncate">tohaykids@gmail.com</p>
+              {adminProfile.email && (
+                <p className="text-[10px] text-slate-400 truncate">{adminProfile.email}</p>
+              )}
             </div>
           </div>
         </div>

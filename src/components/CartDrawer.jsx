@@ -40,6 +40,8 @@ export default function CartDrawer({ isPageMode = false }) {
     removeCoupon,
     freeShippingThreshold,
     user,
+    isLoggedIn,
+    completeAuthSession,
     addresses,
     clearCart,
     refreshOrders,
@@ -249,6 +251,9 @@ export default function CartDrawer({ isPageMode = false }) {
       },
       onSuccess: async (result, rzpOrderId) => {
         setIsLaunchingMagic(false);
+        if (!isLoggedIn && result?.auth?.accessToken && result?.auth?.user) {
+          await completeAuthSession(result.auth);
+        }
         await clearCart();
         await refreshOrders();
         const confirmedOrderId = result?.order?.id || result?.order?._id || rzpOrderId;
@@ -256,7 +261,11 @@ export default function CartDrawer({ isPageMode = false }) {
         Swal.fire({
           icon: 'success',
           title: '🎉 Order Placed Successfully!',
-          text: `Thank you! Your order #${confirmedOrderId} has been confirmed.`,
+          text: `Thank you! Your order #${confirmedOrderId} has been confirmed.${
+            !isLoggedIn && result?.auth?.user?.phone
+              ? ` Signed in with ${result.auth.user.phone}.`
+              : ''
+          }`,
           confirmButtonColor: '#D81B60',
         }).then(() => {
           navigate(confirmedOrderId ? `/track-order?id=${confirmedOrderId}` : '/track-order');

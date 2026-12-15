@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   User, Package, MapPin, Coins, Heart, Settings, LogOut, Edit2, Plus,
-  CheckCircle, Copy, Shield, ChevronRight, Phone, Mail, Award, Truck, Download, RefreshCw, Trash2, Camera, Bell, Clock
+  CheckCircle, Copy, Shield, ChevronRight, Phone, Mail, Award, Truck, Download, RefreshCw, Trash2, Camera, Bell, Clock, Star
 } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import ProductCard from '../components/ProductCard';
 import InvoiceModal from '../components/InvoiceModal';
+import WriteReviewModal from '../components/WriteReviewModal';
+import { reviewService } from '../services/reviewService';
 
 export default function ProfilePage() {
   const {
@@ -19,10 +21,25 @@ export default function ProfilePage() {
   const [activeTab, setActiveTab] = useState('profile'); // 'profile', 'orders', 'addresses', 'coins', 'wishlist', 'settings'
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState(null);
+  const [myReviewsByProduct, setMyReviewsByProduct] = useState({});
+  const [reviewModalProduct, setReviewModalProduct] = useState(null);
 
   useEffect(() => {
-    if (activeTab === 'orders' && typeof refreshOrders === 'function') {
-      refreshOrders();
+    if (activeTab === 'orders') {
+      if (typeof refreshOrders === 'function') {
+        refreshOrders();
+      }
+      reviewService
+        .getMyReviews()
+        .then((res) => {
+          const list = Array.isArray(res?.data) ? res.data : [];
+          const mapped = {};
+          list.forEach((rev) => {
+            if (rev?.productId) mapped[rev.productId] = rev;
+          });
+          setMyReviewsByProduct(mapped);
+        })
+        .catch(() => {});
     }
   }, [activeTab]);
 
@@ -548,20 +565,48 @@ export default function ProfilePage() {
                       {/* Order Items */}
                       <div className="space-y-3">
                         {orderItems.map((item, i) => {
+                          const itemProductId = String(item.productId || item.product?.id || item.id || '').trim();
                           const itemName = item.product?.name || item.name || 'Festive Kidswear Outfit';
                           const itemImg = item.product?.images?.[0] || item.product?.image || item.image || 'https://images.unsplash.com/photo-1518831959646-742c3a14ebf7?auto=format&fit=crop&w=300&q=80';
                           const itemPrice = item.product?.price || item.price || 0;
+                          const isOrderDelivered =
+                            String(displayStatus).toLowerCase() === 'delivered' ||
+                            String(order.deliveryStatus || '').toLowerCase() === 'delivered';
+                          const existingReview = itemProductId ? myReviewsByProduct[itemProductId] : null;
 
                           return (
-                            <div key={i} className="flex items-center justify-between bg-white p-3 rounded-2xl border border-gray-100 gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
+                            <div key={i} className="flex items-center justify-between bg-white p-3 rounded-2xl border border-gray-100 gap-3 flex-wrap sm:flex-nowrap">
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
                                 <img src={itemImg} alt={itemName} className="w-14 h-16 object-cover rounded-xl border shrink-0" />
                                 <div className="min-w-0">
                                   <h4 className="font-heading font-bold text-xs md:text-sm text-gray-900 truncate">{itemName}</h4>
                                   <p className="text-[11px] text-gray-500 mt-0.5">Size: <strong className="text-gray-800">{item.size || 'Standard'}</strong> • Qty: {item.qty || 1}</p>
                                 </div>
                               </div>
-                              <div className="text-right shrink-0">
+                              <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+                                {isOrderDelivered && itemProductId && (
+                                  existingReview ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                                      <Star className="w-3 h-3 fill-emerald-500 text-emerald-500" />
+                                      <span>Reviewed ({existingReview.rating}/5)</span>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setReviewModalProduct({
+                                          productId: itemProductId,
+                                          name: itemName,
+                                          image: itemImg,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-extrabold cursor-pointer transition-colors"
+                                    >
+                                      <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                      <span>Write Review</span>
+                                    </button>
+                                  )
+                                )}
                                 <span className="font-heading font-bold text-sm text-gray-900">₹{itemPrice.toLocaleString()}</span>
                               </div>
                             </div>
@@ -929,6 +974,22 @@ export default function ProfilePage() {
           isOpen={Boolean(selectedInvoiceOrder)}
           onClose={() => setSelectedInvoiceOrder(null)}
           order={selectedInvoiceOrder}
+        />
+
+        {/* After-Delivery Write Review Modal */}
+        <WriteReviewModal
+          isOpen={Boolean(reviewModalProduct)}
+          onClose={() => setReviewModalProduct(null)}
+          product={reviewModalProduct}
+          onSubmitted={(created) => {
+            if (created?.productId) {
+              setMyReviewsByProduct((prev) => ({
+                ...prev,
+                [created.productId]: created,
+              }));
+            }
+            showToast('Thank you! Your verified review has been published.');
+          }}
         />
       </div>
       );

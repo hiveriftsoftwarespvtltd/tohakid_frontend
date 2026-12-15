@@ -27,8 +27,17 @@ export default function AdminReviews() {
       label: 'Customer',
       render: (row) => (
         <div>
-          <p className="font-extrabold text-gray-900">{row.customerName}</p>
-          <p className="text-[10px] text-gray-400 font-medium">{row.customerEmail}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="font-extrabold text-gray-900">{row.customerName}</p>
+            {row.isVerifiedPurchase && (
+              <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">
+                Verified
+              </span>
+            )}
+          </div>
+          {row.customerEmail && (
+            <p className="text-[10px] text-gray-400 font-medium">{row.customerEmail}</p>
+          )}
         </div>
       )
     },
@@ -55,12 +64,23 @@ export default function AdminReviews() {
     {
       key: 'comment',
       label: 'Review Text',
-      render: (row) => <p className="text-xs text-gray-600 font-medium line-clamp-2">{row.comment}</p>
+      render: (row) => (
+        <div>
+          {row.title && <p className="text-xs font-extrabold text-gray-900 line-clamp-1">{row.title}</p>}
+          <p className="text-xs text-gray-600 font-medium line-clamp-2">{row.comment}</p>
+        </div>
+      )
     },
     {
-      key: 'date',
+      key: 'createdAt',
       label: 'Date',
-      render: (row) => <span className="text-xs text-gray-500 font-semibold">{row.date}</span>
+      render: (row) => {
+        const raw = row.createdAt || row.date;
+        const label = raw
+          ? new Date(raw).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : '-';
+        return <span className="text-xs text-gray-500 font-semibold">{label}</span>;
+      }
     },
     {
       key: 'status',
@@ -138,6 +158,7 @@ export default function AdminReviews() {
             <option value="4">4 Stars</option>
             <option value="3">3 Stars</option>
             <option value="2">2 Stars</option>
+            <option value="1">1 Star</option>
           </select>
 
           <span className="text-gray-400">Status:</span>

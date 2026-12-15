@@ -2,7 +2,15 @@ import apiClient from './apiClient';
 
 export const reviewService = {
   async getProductReviews(productId) {
-    return await apiClient.get(`/reviews/product/${productId}`);
+    return await apiClient.get(`/reviews/product/${encodeURIComponent(productId)}`);
+  },
+
+  async getMyReviews() {
+    return await apiClient.get('/reviews/my');
+  },
+
+  async getReviewEligibility(productId) {
+    return await apiClient.get(`/reviews/eligibility/${encodeURIComponent(productId)}`);
   },
 
   async createReview(data) {

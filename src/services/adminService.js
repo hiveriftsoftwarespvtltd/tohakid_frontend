@@ -33,7 +33,25 @@ export const adminService = {
     return await apiClient.get(`/inventory/low-stock?threshold=${threshold}`);
   },
 
-  async adjustStock(productId, adjustment, reason) {
-    return await apiClient.patch(`/inventory/${productId}/adjust`, { adjustment, reason });
+  async getInventoryLogs(limit = 50) {
+    return await apiClient.get(`/inventory/logs?limit=${limit}`);
+  },
+
+  async getProductInventoryLogs(productId) {
+    return await apiClient.get(`/inventory/${encodeURIComponent(productId)}/logs`);
+  },
+
+  async adjustStock(productId, payloadOrQty, reason) {
+    const body =
+      typeof payloadOrQty === 'object' && payloadOrQty !== null
+        ? payloadOrQty
+        : { adjustment: payloadOrQty, reason };
+    return await apiClient.patch(`/inventory/${encodeURIComponent(productId)}/adjust`, body);
+  },
+
+  async updateProductThreshold(productId, lowStockThreshold) {
+    return await apiClient.patch(`/inventory/${encodeURIComponent(productId)}/threshold`, {
+      lowStockThreshold,
+    });
   },
 };

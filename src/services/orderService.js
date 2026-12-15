@@ -14,7 +14,12 @@ export const orderService = {
   },
 
   async trackOrder(orderNumber) {
-    return await apiClient.get(`/orders/track/${orderNumber}`);
+    const cleanRef = String(orderNumber || '').trim().replace(/^#+/, '').trim();
+    return await apiClient.get(`/orders/track/${encodeURIComponent(cleanRef)}`);
+  },
+
+  async trackOrdersByPhone({ phone, pincode }) {
+    return await apiClient.post('/orders/track-by-phone', { phone, pincode });
   },
 
   async cancelOrder(id) {

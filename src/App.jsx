@@ -56,7 +56,6 @@ import AdminInstagramSection from './admin/pages/AdminInstagramSection';
 import AdminPrepaidOffer from './admin/pages/AdminPrepaidOffer';
 import AdminPayments from './admin/pages/AdminPayments';
 import AdminReports from './admin/pages/AdminReports';
-import AdminSettings from './admin/pages/AdminSettings';
 
 // Protected Store Profile Guard
 function ProtectedProfile({ children }) {
@@ -202,7 +201,6 @@ export default function App() {
             <Route path="returns" element={<AdminReturns />} />
             <Route path="payments" element={<AdminPayments />} />
             <Route path="reports" element={<AdminReports />} />
-            <Route path="settings" element={<AdminSettings />} />
             <Route path="*" element={<AdminDashboard />} />
           </Route>
 

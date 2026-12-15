@@ -1,9 +1,18 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  IndianRupee, ShoppingBag, Users, Package, Clock, CheckCircle2,
-  XCircle, RefreshCw, AlertTriangle, ArrowRight, TrendingUp, BarChart2,
-  Eye, Edit, Trash2
+  IndianRupee,
+  ShoppingBag,
+  Users,
+  Package,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  AlertTriangle,
+  ArrowRight,
+  Eye,
+  Lock,
 } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
 import StatCard from '../components/StatCard';
@@ -11,207 +20,285 @@ import StatusBadge from '../components/StatusBadge';
 import DataTable from '../components/DataTable';
 import TohayLoader from '../../components/TohayLoader';
 
+const normalizeOrderStatus = (val) => {
+  const clean = String(val || '').trim().toUpperCase().replace(/\s+/g, '_');
+  if (!clean) return 'PENDING';
+  return clean;
+};
+
+const isOrderCancelled = (o) =>
+  normalizeOrderStatus(o?.orderStatus || o?.status) === 'CANCELLED';
+
+const isOrderDelivered = (o) =>
+  normalizeOrderStatus(o?.orderStatus || o?.status) === 'DELIVERED';
+
+const isOrderActionablePending = (o) => {
+  const st = normalizeOrderStatus(o?.orderStatus || o?.status);
+  return st === 'PENDING' || st === 'CONFIRMED' || st === 'PROCESSING';
+};
+
 export default function AdminDashboard() {
   const {
     analyticsMetrics,
     ordersList,
     productsList,
     customersList,
+    storeSettings,
     updateOrderStatus,
     isLoading,
     isRefreshing,
+    lastSyncedAt,
     refreshBackendData,
   } = useAdmin();
 
   const [chartTimeframe, setChartTimeframe] = useState('7 Days');
 
-  // Dynamic logged in admin name
   const adminDisplayName = useMemo(() => {
+    const profileName = storeSettings?.adminProfile?.name;
+    if (profileName) return profileName;
     try {
-      const saved = localStorage.getItem('tohay_admin_user');
-      const parsed = saved ? JSON.parse(saved) : null;
-      return parsed?.name || (parsed?.email ? parsed.email.split('@')[0] : 'Admin');
-    } catch (e) {
+      const saved = JSON.parse(localStorage.getItem('tohay_admin_user') || 'null');
+      return saved?.name || (saved?.email ? saved.email.split('@')[0] : 'Admin');
+    } catch {
       return 'Admin';
     }
-  }, []);
+  }, [storeSettings?.adminProfile]);
 
-  // Low Stock Items (< 15 units)
+  // Real Low Stock items respecting each product's reorder point (default 10)
   const lowStockItems = useMemo(() => {
-    return (productsList || []).filter((p) => p.stock !== undefined && Number(p.stock) <= 15);
+    return (productsList || []).filter((p) => {
+      const threshold =
+        p?.lowStockThreshold !== undefined && p?.lowStockThreshold !== null
+          ? Math.max(0, Number(p.lowStockThreshold))
+          : 10;
+      return Number(p?.stock || 0) <= threshold;
+    });
   }, [productsList]);
 
-  // 100% Dynamic Revenue Calculation directly from live MongoDB ordersList
+  const activeOrders = useMemo(
+    () => (ordersList || []).filter((o) => !isOrderCancelled(o)),
+    [ordersList],
+  );
+
+  // 100% live Revenue (excluding Cancelled orders)
   const totalRevenue = useMemo(() => {
-    if (!ordersList || ordersList.length === 0) return 0;
-    return ordersList
-      .filter((o) => (o.orderStatus || o.status || '').toLowerCase() !== 'cancelled')
-      .reduce((sum, o) => sum + Number(o.totalAmount || o.total || 0), 0);
-  }, [ordersList]);
+    if (ordersList && ordersList.length >= 0) {
+      return activeOrders.reduce((sum, o) => sum + Number(o.totalAmount || o.total || 0), 0);
+    }
+    return Number(analyticsMetrics?.totalRevenue || 0);
+  }, [activeOrders, ordersList, analyticsMetrics]);
 
-  const revenueGrowth = useMemo(() => {
-    return ordersList && ordersList.length > 0 ? `${ordersList.length} live orders` : 'Live Data';
-  }, [ordersList]);
+  const totalOrders = ordersList ? ordersList.length : Number(analyticsMetrics?.totalOrders || 0);
 
-  // 100% Dynamic Total Orders directly from live MongoDB ordersList
-  const totalOrders = useMemo(() => {
-    return ordersList ? ordersList.length : 0;
-  }, [ordersList]);
+  const revenueGrowth =
+    activeOrders.length > 0 ? `${activeOrders.length} active orders` : '0 active orders';
 
-  const ordersGrowth = useMemo(() => {
-    return ordersList && ordersList.length > 0 ? `${ordersList.length} total orders` : 'Live Data';
-  }, [ordersList]);
+  const ordersGrowth =
+    totalOrders > 0 ? `${totalOrders} total orders` : 'No orders yet';
 
-  // 100% Dynamic Total Customers directly from live customersList & ordersList
   const totalCustomers = useMemo(() => {
     if (customersList && customersList.length > 0) return customersList.length;
-    if (ordersList && ordersList.length > 0) {
-      return new Set(ordersList.map((o) => o.customerEmail || o.customerName || o.email || o.id)).size;
-    }
-    return 0;
-  }, [customersList, ordersList]);
+    return Number(analyticsMetrics?.totalCustomers || 0);
+  }, [customersList, analyticsMetrics]);
 
-  const customersGrowth = useMemo(() => {
-    return `${totalCustomers} registered`;
-  }, [totalCustomers]);
+  const activeProducts = useMemo(
+    () => (productsList || []).filter((p) => p.isActive !== false).length,
+    [productsList],
+  );
 
-  // Dynamic Active Products & Out of Stock
-  const activeProducts = useMemo(() => {
-    return (productsList || []).filter((p) => p.isActive !== false).length;
-  }, [productsList]);
+  const outOfStockProducts = useMemo(
+    () => (productsList || []).filter((p) => Number(p.stock || 0) <= 0).length,
+    [productsList],
+  );
 
-  const outOfStockProducts = useMemo(() => {
-    return (productsList || []).filter((p) => Number(p.stock ?? 0) === 0).length;
-  }, [productsList]);
+  const pendingOrdersCount = useMemo(
+    () => (ordersList || []).filter(isOrderActionablePending).length,
+    [ordersList],
+  );
 
-  // Dynamic Pending Orders Count
-  const pendingOrdersCount = useMemo(() => {
-    return (ordersList || []).filter((o) => {
-      const st = (o.orderStatus || o.status || '').toLowerCase();
-      return st === 'pending' || st === 'processing';
-    }).length;
-  }, [ordersList]);
-
-  // Dynamic Delivered Orders & Success Rate
-  const deliveredOrdersCount = useMemo(() => {
-    return (ordersList || []).filter((o) => (o.orderStatus || o.status || '').toLowerCase() === 'delivered').length;
-  }, [ordersList]);
+  const deliveredOrdersCount = useMemo(
+    () => (ordersList || []).filter(isOrderDelivered).length,
+    [ordersList],
+  );
 
   const deliveredSuccessRate = useMemo(() => {
-    const total = (ordersList || []).length;
-    if (total === 0) return '100% Success Rate';
-    const pct = Math.round((deliveredOrdersCount / total) * 100);
-    return `${pct}% Success Rate`;
-  }, [deliveredOrdersCount, ordersList]);
+    if (totalOrders === 0) return '0% Delivery Rate';
+    const pct = Math.round((deliveredOrdersCount / totalOrders) * 100);
+    return `${pct}% Delivery Rate`;
+  }, [deliveredOrdersCount, totalOrders]);
 
-  // Dynamic Cancelled Orders & Cancel Rate
-  const cancelledOrdersCount = useMemo(() => {
-    return (ordersList || []).filter((o) => (o.orderStatus || o.status || '').toLowerCase() === 'cancelled').length;
-  }, [ordersList]);
+  const cancelledOrdersCount = useMemo(
+    () => (ordersList || []).filter(isOrderCancelled).length,
+    [ordersList],
+  );
 
   const cancelRateSubtitle = useMemo(() => {
-    const total = (ordersList || []).length;
-    if (total === 0) return '0% Cancel Rate';
-    const pct = ((cancelledOrdersCount / total) * 100).toFixed(1);
+    if (totalOrders === 0) return '0% Cancel Rate';
+    const pct = ((cancelledOrdersCount / totalOrders) * 100).toFixed(1);
     return `${pct}% Cancel Rate`;
-  }, [cancelledOrdersCount, ordersList]);
+  }, [cancelledOrdersCount, totalOrders]);
 
-  // Dynamic Refund Amount Total
   const refundAmountTotal = useMemo(() => {
     if (analyticsMetrics?.refundAmountTotal !== undefined) {
-      return analyticsMetrics.refundAmountTotal;
+      return Number(analyticsMetrics.refundAmountTotal || 0);
     }
     return (ordersList || [])
-      .filter((o) => (o.orderStatus || o.status || '').toLowerCase() === 'cancelled')
+      .filter(isOrderCancelled)
       .reduce((sum, o) => sum + Number(o.totalAmount || o.total || 0), 0);
   }, [ordersList, analyticsMetrics]);
 
-  // Dynamic Revenue Trend Chart Data
+  // 100% Real Date-Aware Revenue Trend Chart
   const currentChartData = useMemo(() => {
     if (analyticsMetrics?.salesTrend?.[chartTimeframe]) {
       return analyticsMetrics.salesTrend[chartTimeframe];
     }
 
-    if (chartTimeframe === '7 Days' || chartTimeframe === 'Today') {
-      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      const dayTotals = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
-      (ordersList || []).forEach((o) => {
-        const d = new Date(o.createdAt || o.date);
-        const dayName = isNaN(d.getDay()) ? 'Mon' : days[(d.getDay() + 6) % 7];
-        dayTotals[dayName] = (dayTotals[dayName] || 0) + Number(o.totalAmount || o.total || 0);
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    if (chartTimeframe === 'Today') {
+      const slots = [
+        { label: '12AM-6AM', startH: 0, endH: 6, value: 0 },
+        { label: '6AM-12PM', startH: 6, endH: 12, value: 0 },
+        { label: '12PM-6PM', startH: 12, endH: 18, value: 0 },
+        { label: '6PM-12AM', startH: 18, endH: 24, value: 0 },
+      ];
+      activeOrders.forEach((o) => {
+        const dt = new Date(o.createdAt || o.date);
+        if (Number.isNaN(dt.getTime()) || dt < startOfToday) return;
+        const hr = dt.getHours();
+        const s = slots.find((sl) => hr >= sl.startH && hr < sl.endH);
+        if (s) s.value += Number(o.totalAmount || o.total || 0);
       });
-      return days.map((day) => ({ label: day, value: dayTotals[day] }));
+      return slots.map(({ label, value }) => ({ label, value }));
     }
 
-    if (chartTimeframe === '30 Days' || chartTimeframe === '3 Months') {
-      const weeks = ['Week 1', 'Week 2', 'Week 3', 'Week 4'];
-      const weekTotals = { 'Week 1': 0, 'Week 2': 0, 'Week 3': 0, 'Week 4': 0 };
-      (ordersList || []).forEach((o, i) => {
-        const wk = weeks[i % 4];
-        weekTotals[wk] += Number(o.totalAmount || o.total || 0);
+    if (chartTimeframe === '7 Days') {
+      const fmt = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric' });
+      const list = [];
+      const map = new Map();
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(startOfToday);
+        d.setDate(d.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const bucket = { key, label: fmt.format(d), value: 0 };
+        list.push(bucket);
+        map.set(key, bucket);
+      }
+      activeOrders.forEach((o) => {
+        const dt = new Date(o.createdAt || o.date);
+        if (Number.isNaN(dt.getTime())) return;
+        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const bucket = map.get(key);
+        if (bucket) bucket.value += Number(o.totalAmount || o.total || 0);
       });
-      return weeks.map((w) => ({ label: w, value: weekTotals[w] }));
+      return list.map(({ label, value }) => ({ label, value }));
     }
 
-    // 1 Year
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthTotals = {};
-    months.forEach((m) => (monthTotals[m] = 0));
-    (ordersList || []).forEach((o) => {
-      const d = new Date(o.createdAt || o.date);
-      const mName = isNaN(d.getMonth()) ? 'Aug' : months[d.getMonth()];
-      monthTotals[mName] += Number(o.totalAmount || o.total || 0);
+    if (chartTimeframe === '30 Days') {
+      const weeks = [
+        { label: 'Days 1-7', minAge: 22, maxAge: 29, value: 0 },
+        { label: 'Days 8-14', minAge: 15, maxAge: 21, value: 0 },
+        { label: 'Days 15-21', minAge: 8, maxAge: 14, value: 0 },
+        { label: 'Last 7d', minAge: 0, maxAge: 7, value: 0 },
+      ];
+      activeOrders.forEach((o) => {
+        const dt = new Date(o.createdAt || o.date);
+        if (Number.isNaN(dt.getTime())) return;
+        const ageDays = Math.floor(
+          (startOfToday.getTime() - new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime()) /
+            86400000,
+        );
+        const wk = weeks.find((w) => ageDays >= w.minAge && ageDays <= w.maxAge);
+        if (wk) wk.value += Number(o.totalAmount || o.total || 0);
+      });
+      return weeks.map(({ label, value }) => ({ label, value }));
+    }
+
+    const monthsCount = chartTimeframe === '3 Months' ? 3 : 12;
+    const monthFmt = new Intl.DateTimeFormat('en-IN', { month: 'short' });
+    const list = [];
+    const map = new Map();
+    for (let i = monthsCount - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = { key, label: monthFmt.format(d), value: 0 };
+      list.push(bucket);
+      map.set(key, bucket);
+    }
+    activeOrders.forEach((o) => {
+      const dt = new Date(o.createdAt || o.date);
+      if (Number.isNaN(dt.getTime())) return;
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = map.get(key);
+      if (bucket) bucket.value += Number(o.totalAmount || o.total || 0);
     });
-    return months.map((m) => ({ label: m, value: monthTotals[m] }));
-  }, [ordersList, analyticsMetrics, chartTimeframe]);
+    return list.map(({ label, value }) => ({ label, value }));
+  }, [activeOrders, analyticsMetrics, chartTimeframe]);
 
-  const maxChartValue = Math.max(...(currentChartData || []).map((d) => d.value || 0)) || 1;
+  const maxChartValue = Math.max(...(currentChartData || []).map((d) => Number(d.value) || 0), 0);
 
-  // Dynamic Sales by Category
+  // 100% Real Category Sales computed strictly from actual active orders (never inventory stock*price!)
   const categorySalesList = useMemo(() => {
-    if (analyticsMetrics?.categorySales && analyticsMetrics.categorySales.length > 0) {
+    if (Array.isArray(analyticsMetrics?.categorySales)) {
       return analyticsMetrics.categorySales;
     }
-    const catMap = {};
-    let totalSalesVal = 0;
+
+    const prodMap = new Map();
     (productsList || []).forEach((p) => {
-      const cat = p.category || 'Other';
-      const val = (Number(p.price) || 0) * (Number(p.stock) || 1);
-      catMap[cat] = (catMap[cat] || 0) + val;
-      totalSalesVal += val;
+      if (p?.id) prodMap.set(String(p.id), p);
+      if (p?._id) prodMap.set(String(p._id), p);
     });
 
-    const cats = Object.keys(catMap);
-    if (cats.length === 0) return [];
+    const catMap = {};
+    let totalSalesVal = 0;
+    activeOrders.forEach((o) => {
+      (o.items || []).forEach((item) => {
+        const prod = prodMap.get(String(item?.productId || item?.id || ''));
+        const cat = String(prod?.category || 'Festive Wear').trim() || 'Other';
+        const val = (Number(item?.price) || 0) * Math.max(1, Number(item?.qty) || 1);
+        catMap[cat] = (catMap[cat] || 0) + val;
+        totalSalesVal += val;
+      });
+    });
 
-    return cats.map((cat) => {
-      const sales = catMap[cat];
-      const percentage = totalSalesVal > 0 ? Math.round((sales / totalSalesVal) * 100) : 0;
-      return { category: cat, sales, percentage };
-    }).sort((a, b) => b.sales - a.sales);
-  }, [productsList, analyticsMetrics]);
+    return Object.entries(catMap)
+      .map(([category, sales]) => ({
+        category,
+        sales,
+        percentage: totalSalesVal > 0 ? Math.round((sales / totalSalesVal) * 100) : 0,
+      }))
+      .sort((a, b) => b.sales - a.sales);
+  }, [activeOrders, productsList, analyticsMetrics]);
 
-  // Dynamic Payment Methods Split
+  // 100% Real Payment Methods Split
   const paymentMethodSplitList = useMemo(() => {
-    if (analyticsMetrics?.paymentMethodSplit && analyticsMetrics.paymentMethodSplit.length > 0) {
+    if (Array.isArray(analyticsMetrics?.paymentMethodSplit)) {
       return analyticsMetrics.paymentMethodSplit;
     }
-    if (!ordersList || ordersList.length === 0) {
-      return [
-        { method: 'Prepaid / Online (UPI/Cards/Netbanking)', percentage: 0 }
-      ];
-    }
+    if (!ordersList || ordersList.length === 0) return [];
     const counts = {};
     ordersList.forEach((o) => {
       const pm = o.paymentMethod || 'Prepaid';
       counts[pm] = (counts[pm] || 0) + 1;
     });
     const total = ordersList.length;
-    return Object.keys(counts).map((pm) => ({
-      method: pm,
-      percentage: Math.round((counts[pm] / total) * 100)
-    })).sort((a, b) => b.percentage - a.percentage);
+    return Object.keys(counts)
+      .map((pm) => ({
+        method: pm,
+        count: counts[pm],
+        percentage: Math.round((counts[pm] / total) * 100),
+      }))
+      .sort((a, b) => b.percentage - a.percentage);
   }, [ordersList, analyticsMetrics]);
+
+  const syncedTimeLabel = useMemo(() => {
+    if (!lastSyncedAt) return 'Live MongoDB Sync';
+    return `Synced at ${new Date(lastSyncedAt).toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+  }, [lastSyncedAt]);
 
   // Recent Orders table columns
   const recentOrdersColumns = [
@@ -221,11 +308,11 @@ export default function AdminDashboard() {
       render: (row) => (
         <Link
           to={`/admin/orders/details/${row.id}`}
-          className="font-extrabold text-[#D81B60] hover:underline"
+          className="font-mono font-extrabold text-[#D81B60] hover:underline"
         >
           #{row.id}
         </Link>
-      )
+      ),
     },
     {
       key: 'customerName',
@@ -233,62 +320,100 @@ export default function AdminDashboard() {
       render: (row) => (
         <div>
           <p className="font-bold text-gray-900">{row.customerName}</p>
-          <p className="text-[10px] text-gray-400 font-medium">{row.customerEmail}</p>
+          <p className="text-[10px] text-gray-400 font-medium">
+            {row.customerPhone || row.customerEmail}
+          </p>
         </div>
-      )
+      ),
     },
     {
-      key: 'date',
+      key: 'createdAt',
       label: 'Date',
-      render: (row) => <span className="font-semibold text-gray-600">{row.date}</span>
+      render: (row) => {
+        const raw = row.createdAt || row.date;
+        const formatted = raw
+          ? new Date(raw).toLocaleDateString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            })
+          : '-';
+        return <span className="font-semibold text-gray-600 text-xs whitespace-nowrap">{formatted}</span>;
+      },
     },
     {
       key: 'totalAmount',
       label: 'Amount',
       render: (row) => (
-        <span className="font-black text-gray-900">₹{row.totalAmount?.toLocaleString('en-IN')}</span>
-      )
+        <span className="font-black text-gray-900 font-mono">
+          ₹{Number(row.totalAmount || 0).toLocaleString('en-IN')}
+        </span>
+      ),
     },
     {
       key: 'paymentMethod',
       label: 'Payment',
       render: (row) => (
         <span className="text-[11px] font-bold text-gray-600">{row.paymentMethod}</span>
-      )
+      ),
     },
     {
       key: 'orderStatus',
       label: 'Status',
-      render: (row) => <StatusBadge status={row.orderStatus} />
+      render: (row) => <StatusBadge status={row.orderStatus} />,
     },
     {
       key: 'actions',
       label: 'Actions',
       sortable: false,
-      render: (row) => (
-        <div className="flex items-center gap-1.5">
-          <Link
-            to={`/admin/orders/details/${row.id}`}
-            className="p-1.5 text-gray-600 hover:text-[#D81B60] hover:bg-pink-50 rounded-lg transition-colors"
-            title="View Details"
-          >
-            <Eye className="w-4 h-4" />
-          </Link>
+      render: (row) => {
+        const normStatus = normalizeOrderStatus(row.orderStatus);
+        const delivStatus = normalizeOrderStatus(row.deliveryStatus);
+        const hasActiveAwb =
+          row.deliveryProvider === 'DELHIVERY' &&
+          Boolean(row.awbNumber) &&
+          delivStatus !== 'CANCELLED';
+        const isLocked =
+          normStatus === 'CANCELLED' || normStatus === 'DELIVERED' || hasActiveAwb;
 
-          <select
-            value={row.orderStatus}
-            onChange={(e) => updateOrderStatus(row.id, e.target.value)}
-            className="bg-gray-50 border border-gray-200 text-[11px] font-bold text-gray-700 rounded-lg px-2 py-1 focus:ring-1 focus:ring-[#D81B60]"
-          >
-            <option value="Pending">Pending</option>
-            <option value="Processing">Processing</option>
-            <option value="Shipped">Shipped</option>
-            <option value="Delivered">Delivered</option>
-            <option value="Cancelled">Cancelled</option>
-          </select>
-        </div>
-      )
-    }
+        return (
+          <div className="flex items-center gap-1.5">
+            <Link
+              to={`/admin/orders/details/${row.id}`}
+              className="p-1.5 text-gray-600 hover:text-[#D81B60] hover:bg-pink-50 rounded-lg transition-colors"
+              title="View Details"
+            >
+              <Eye className="w-4 h-4" />
+            </Link>
+
+            {isLocked ? (
+              <span
+                title={
+                  hasActiveAwb
+                    ? 'Tracked via Delhivery — manage in Order Details'
+                    : `Order is ${row.orderStatus}`
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-100 text-gray-500 text-[10px] font-bold"
+              >
+                <Lock className="w-3 h-3" />
+                <span>{hasActiveAwb ? 'Delhivery' : row.orderStatus}</span>
+              </span>
+            ) : (
+              <select
+                value={normStatus}
+                onChange={(e) => updateOrderStatus(row.id, e.target.value)}
+                className="bg-gray-50 border border-gray-200 text-[11px] font-bold text-gray-700 rounded-lg px-2 py-1 focus:ring-1 focus:ring-[#D81B60]"
+              >
+                <option value="PENDING">Pending</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="CANCELLED">Cancel</option>
+              </select>
+            )}
+          </div>
+        );
+      },
+    },
   ];
 
   return (
@@ -310,7 +435,7 @@ export default function AdminDashboard() {
         <div className="relative z-10 flex items-center gap-3">
           <button
             type="button"
-            onClick={refreshBackendData}
+            onClick={() => refreshBackendData(true)}
             disabled={isLoading || isRefreshing}
             className="bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-xs px-4 py-3 rounded-2xl transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
             title="Refresh live dashboard data"
@@ -330,12 +455,10 @@ export default function AdminDashboard() {
 
       {isLoading ? (
         <div className="space-y-6 animate-fadeIn">
-          {/* Branded Loading Indicator */}
           <div className="bg-white rounded-3xl border border-pink-100/80 shadow-2xs py-6 px-4 flex flex-col items-center justify-center">
             <TohayLoader size="md" text="Loading live store metrics, orders & analytics..." />
           </div>
 
-          {/* 8 KPI Skeleton Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[...Array(8)].map((_, i) => (
               <div
@@ -351,273 +474,291 @@ export default function AdminDashboard() {
               </div>
             ))}
           </div>
-
-          {/* Charts Skeleton */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8 bg-white rounded-3xl p-6 border border-pink-100/70 shadow-2xs animate-pulse space-y-6">
-              <div className="flex items-center justify-between">
-                <div className="space-y-2">
-                  <div className="h-5 w-48 bg-gray-200 rounded-lg" />
-                  <div className="h-3 w-56 bg-gray-100 rounded-full" />
-                </div>
-                <div className="h-8 w-52 bg-gray-100 rounded-2xl" />
-              </div>
-              <div className="h-56 flex items-end justify-between gap-3 pt-6 pb-2 border-b border-gray-100">
-                {[45, 70, 55, 85, 60, 75, 50].map((h, idx) => (
-                  <div
-                    key={idx}
-                    style={{ height: `${h}%` }}
-                    className="flex-1 max-w-[42px] bg-pink-100/70 rounded-t-xl"
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 space-y-6">
-              <div className="bg-white rounded-3xl p-6 border border-pink-100/70 shadow-2xs animate-pulse space-y-4">
-                <div className="h-4 w-36 bg-gray-200 rounded-lg" />
-                {[...Array(4)].map((_, idx) => (
-                  <div key={idx} className="space-y-2">
-                    <div className="h-3 w-full bg-gray-100 rounded-full" />
-                    <div className="h-2 w-full bg-gray-100 rounded-full" />
-                  </div>
-                ))}
-              </div>
-              <div className="bg-white rounded-3xl p-6 border border-pink-100/70 shadow-2xs animate-pulse space-y-3">
-                <div className="h-4 w-36 bg-gray-200 rounded-lg" />
-                <div className="h-3 w-full bg-gray-100 rounded-full" />
-                <div className="h-3 w-2/3 bg-gray-100 rounded-full" />
-              </div>
-            </div>
-          </div>
-
-          {/* Table Skeleton */}
-          <DataTable
-            columns={recentOrdersColumns}
-            data={[]}
-            isLoading={true}
-            searchKey="id"
-            searchPlaceholder="Search Recent Orders..."
-          />
         </div>
       ) : (
         <>
-          {/* 8 KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Total Revenue"
-          value={`₹${Number(totalRevenue).toLocaleString('en-IN')}`}
-          growth={revenueGrowth}
-          isPositive={true}
-          icon={IndianRupee}
-          iconBg="bg-emerald-50 text-emerald-600"
-        />
-        <StatCard
-          title="Total Orders"
-          value={Number(totalOrders).toLocaleString('en-IN')}
-          growth={ordersGrowth}
-          isPositive={true}
-          icon={ShoppingBag}
-          iconBg="bg-pink-50 text-[#D81B60]"
-        />
-        <StatCard
-          title="Total Customers"
-          value={Number(totalCustomers).toLocaleString('en-IN')}
-          growth={customersGrowth}
-          isPositive={true}
-          icon={Users}
-          iconBg="bg-sky-50 text-sky-600"
-        />
-        <StatCard
-          title="Active Products"
-          value={activeProducts}
-          subtitle={`${outOfStockProducts} Out of stock`}
-          icon={Package}
-          iconBg="bg-purple-50 text-purple-600"
-        />
+          {/* 8 Live KPI Cards Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              title="Total Revenue"
+              value={`₹${Number(totalRevenue).toLocaleString('en-IN')}`}
+              growth={revenueGrowth}
+              isPositive={true}
+              icon={IndianRupee}
+              iconBg="bg-emerald-50 text-emerald-600"
+            />
+            <StatCard
+              title="Total Orders"
+              value={Number(totalOrders).toLocaleString('en-IN')}
+              growth={ordersGrowth}
+              isPositive={true}
+              icon={ShoppingBag}
+              iconBg="bg-pink-50 text-[#D81B60]"
+            />
+            <StatCard
+              title="Total Customers"
+              value={Number(totalCustomers).toLocaleString('en-IN')}
+              growth={`${totalCustomers} registered`}
+              isPositive={true}
+              icon={Users}
+              iconBg="bg-sky-50 text-sky-600"
+            />
+            <StatCard
+              title="Active Products"
+              value={activeProducts}
+              subtitle={`${outOfStockProducts} Out of stock`}
+              icon={Package}
+              iconBg="bg-purple-50 text-purple-600"
+            />
 
-        <StatCard
-          title="Pending Orders"
-          value={pendingOrdersCount}
-          subtitle="Requires fulfillment action"
-          icon={Clock}
-          iconBg="bg-amber-50 text-amber-600"
-        />
-        <StatCard
-          title="Delivered Orders"
-          value={deliveredOrdersCount}
-          subtitle={deliveredSuccessRate}
-          icon={CheckCircle2}
-          iconBg="bg-emerald-50 text-emerald-600"
-        />
-        <StatCard
-          title="Cancelled Orders"
-          value={cancelledOrdersCount}
-          subtitle={cancelRateSubtitle}
-          icon={XCircle}
-          isPositive={false}
-          iconBg="bg-rose-50 text-rose-600"
-        />
-        <StatCard
-          title="Refund Amount"
-          value={`₹${Number(refundAmountTotal).toLocaleString('en-IN')}`}
-          subtitle="Processed this month"
-          icon={RefreshCw}
-          iconBg="bg-slate-100 text-slate-700"
-        />
-      </div>
-
-      {/* Analytics Charts & Visuals Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Revenue Trend Chart (8 Cols) */}
-        <div className="lg:col-span-8 bg-white rounded-3xl p-6 border border-pink-100/80 shadow-2xs space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="font-heading font-extrabold text-lg text-gray-900">Revenue & Sales Trends</h3>
-              <p className="text-xs text-gray-500 font-semibold">Track gross revenue earnings over time</p>
-            </div>
-
-            {/* Timeframe Presets */}
-            <div className="flex items-center gap-1.5 bg-gray-100/80 p-1 rounded-2xl border border-gray-200/60 self-start sm:self-auto">
-              {['Today', '7 Days', '30 Days', '3 Months', '1 Year'].map((tf) => (
-                <button
-                  key={tf}
-                  type="button"
-                  onClick={() => setChartTimeframe(tf)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    chartTimeframe === tf
-                      ? 'bg-[#D81B60] text-white shadow-2xs'
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
+            <StatCard
+              title="Pending Fulfillment"
+              value={pendingOrdersCount}
+              subtitle="Pending / Confirmed / Processing"
+              icon={Clock}
+              iconBg="bg-amber-50 text-amber-600"
+            />
+            <StatCard
+              title="Delivered Orders"
+              value={deliveredOrdersCount}
+              subtitle={deliveredSuccessRate}
+              icon={CheckCircle2}
+              iconBg="bg-emerald-50 text-emerald-600"
+            />
+            <StatCard
+              title="Cancelled Orders"
+              value={cancelledOrdersCount}
+              subtitle={cancelRateSubtitle}
+              icon={XCircle}
+              isPositive={false}
+              iconBg="bg-rose-50 text-rose-600"
+            />
+            <StatCard
+              title="Cancelled / Refund Trail"
+              value={`₹${Number(refundAmountTotal).toLocaleString('en-IN')}`}
+              subtitle={`${cancelledOrdersCount} cancelled order(s)`}
+              icon={RefreshCw}
+              iconBg="bg-slate-100 text-slate-700"
+            />
           </div>
 
-          {/* Custom Responsive SVG Progress Bar Chart */}
-          <div className="space-y-4 pt-2">
-            <div className="h-56 flex items-end justify-between gap-2 sm:gap-4 pt-6 pb-2 border-b border-gray-100">
-              {currentChartData.map((d, index) => {
-                const heightPercent = Math.max(12, Math.round((d.value / maxChartValue) * 100));
-                return (
-                  <div key={index} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
-                    <div className="text-[10px] font-bold text-[#D81B60] opacity-0 group-hover:opacity-100 transition-opacity bg-pink-50 px-2 py-0.5 rounded-md border border-pink-200 shrink-0">
-                      ₹{d.value.toLocaleString('en-IN')}
-                    </div>
-                    <div
-                      style={{ height: `${heightPercent}%` }}
-                      className="w-full max-w-[42px] bg-gradient-to-t from-[#D81B60] to-pink-400 rounded-t-xl group-hover:brightness-110 transition-all shadow-2xs"
-                    />
-                    <span className="text-[11px] font-bold text-gray-500 shrink-0">{d.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-between text-xs font-semibold text-gray-500 pt-1">
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full bg-[#D81B60]" /> Gross Sales Volume
-              </span>
-              <span>Updated just now</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Category Breakdown & Payment Methods (4 Cols) */}
-        <div className="lg:col-span-4 space-y-6">
-          {/* Category Share */}
-          <div className="bg-white rounded-3xl p-6 border border-pink-100/80 shadow-2xs space-y-4">
-            <h3 className="font-heading font-extrabold text-base text-gray-900">Sales by Category</h3>
-
-            <div className="space-y-3">
-              {categorySalesList.map((cat, i) => (
-                <div key={i} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-gray-800">{cat.category}</span>
-                    <span className="text-[#D81B60]">₹{Number(cat.sales || 0).toLocaleString('en-IN')} ({cat.percentage}%)</span>
-                  </div>
-                  <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      style={{ width: `${cat.percentage}%` }}
-                      className="h-full bg-gradient-to-r from-[#D81B60] to-pink-400 rounded-full"
-                    />
-                  </div>
+          {/* Analytics Charts & Visuals Section */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Revenue Trend Chart (8 Cols) */}
+            <div className="lg:col-span-8 bg-white rounded-3xl p-6 border border-pink-100/80 shadow-2xs space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-heading font-extrabold text-lg text-gray-900">
+                    Revenue & Sales Trends
+                  </h3>
+                  <p className="text-xs text-gray-500 font-semibold">
+                    Live gross revenue from active (non-cancelled) orders
+                  </p>
                 </div>
-              ))}
-            </div>
-          </div>
 
-          {/* Payment Split */}
-          <div className="bg-white rounded-3xl p-6 border border-pink-100/80 shadow-2xs space-y-4">
-            <h3 className="font-heading font-extrabold text-base text-gray-900">Payment Methods</h3>
-
-            <div className="space-y-3">
-              {paymentMethodSplitList.map((pay, i) => (
-                <div key={i} className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-gray-700">{pay.method}</span>
-                  <span className="font-extrabold text-gray-900">{pay.percentage}%</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Orders Section */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-heading font-extrabold text-xl text-gray-900">Recent Customer Orders</h3>
-            <p className="text-xs text-gray-500 font-semibold">Live order transactions and quick status controls</p>
-          </div>
-          <Link
-            to="/admin/orders/all"
-            className="text-xs font-extrabold text-[#D81B60] hover:underline flex items-center gap-1"
-          >
-            <span>View All Orders</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
-        <DataTable
-          columns={recentOrdersColumns}
-          data={ordersList}
-          searchKey="id"
-          searchPlaceholder="Search Recent Orders..."
-        />
-      </div>
-
-      {/* Low Stock Alert Box */}
-      {lowStockItems.length > 0 && (
-        <div className="bg-amber-50/70 border border-amber-200 rounded-3xl p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-amber-100 text-amber-800 rounded-2xl">
-              <AlertTriangle className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <div>
-              <h3 className="font-heading font-extrabold text-base text-amber-900">Low Stock Alert ({lowStockItems.length} Products)</h3>
-              <p className="text-xs text-amber-700 font-medium">The following items are running below safe inventory thresholds.</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {lowStockItems.slice(0, 3).map((item) => (
-              <div key={item.id} className="bg-white p-3.5 rounded-2xl border border-amber-200 flex items-center gap-3">
-                <img src={item.images?.[0]} alt={item.name} className="w-12 h-12 rounded-xl object-cover" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-extrabold text-gray-900 truncate">{item.name}</p>
-                  <p className="text-[11px] font-bold text-amber-700 mt-0.5">Stock Left: {item.stock} units</p>
+                {/* Timeframe Presets */}
+                <div className="flex items-center gap-1.5 bg-gray-100/80 p-1 rounded-2xl border border-gray-200/60 self-start sm:self-auto flex-wrap">
+                  {['Today', '7 Days', '30 Days', '3 Months', '1 Year'].map((tf) => (
+                    <button
+                      key={tf}
+                      type="button"
+                      onClick={() => setChartTimeframe(tf)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                        chartTimeframe === tf
+                          ? 'bg-[#D81B60] text-white shadow-2xs'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      {tf}
+                    </button>
+                  ))}
                 </div>
               </div>
-            ))}
+
+              {/* Responsive Bar Chart */}
+              <div className="space-y-4 pt-2">
+                <div className="h-56 flex items-end justify-between gap-2 sm:gap-3 pt-6 pb-2 border-b border-gray-100">
+                  {currentChartData.map((d, index) => {
+                    const val = Number(d.value || 0);
+                    const heightPercent =
+                      maxChartValue > 0 && val > 0
+                        ? Math.max(8, Math.round((val / maxChartValue) * 100))
+                        : 2;
+                    return (
+                      <div
+                        key={index}
+                        className="flex-1 flex flex-col items-center gap-2 group h-full justify-end"
+                      >
+                        <div className="text-[10px] font-bold text-[#D81B60] opacity-0 group-hover:opacity-100 transition-opacity bg-pink-50 px-2 py-0.5 rounded-md border border-pink-200 shrink-0 whitespace-nowrap">
+                          ₹{val.toLocaleString('en-IN')}
+                        </div>
+                        <div
+                          style={{ height: `${heightPercent}%` }}
+                          className={`w-full max-w-[42px] rounded-t-xl transition-all ${
+                            val > 0
+                              ? 'bg-gradient-to-t from-[#D81B60] to-pink-400 group-hover:brightness-110 shadow-2xs'
+                              : 'bg-gray-200'
+                          }`}
+                        />
+                        <span className="text-[10px] sm:text-[11px] font-bold text-gray-500 shrink-0 text-center">
+                          {d.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between text-xs font-semibold text-gray-500 pt-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-[#D81B60]" /> Active Order Revenue
+                  </span>
+                  <span>{syncedTimeLabel}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Category Breakdown & Payment Methods (4 Cols) */}
+            <div className="lg:col-span-4 space-y-6">
+              {/* Real Sales by Category */}
+              <div className="bg-white rounded-3xl p-6 border border-pink-100/80 shadow-2xs space-y-4">
+                <h3 className="font-heading font-extrabold text-base text-gray-900">
+                  Sales by Category
+                </h3>
+
+                {categorySalesList.length === 0 ? (
+                  <p className="text-xs text-gray-400 font-medium py-4 text-center bg-gray-50/70 rounded-2xl border border-gray-100">
+                    No active order sales recorded yet
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {categorySalesList.map((cat, i) => (
+                      <div key={i} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs font-bold">
+                          <span className="text-gray-800">{cat.category}</span>
+                          <span className="text-[#D81B60]">
+                            ₹{Number(cat.sales || 0).toLocaleString('en-IN')} ({cat.percentage}%)
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                          <div
+                            style={{ width: `${cat.percentage}%` }}
+                            className="h-full bg-gradient-to-r from-[#D81B60] to-pink-400 rounded-full"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Real Payment Split */}
+              <div className="bg-white rounded-3xl p-6 border border-pink-100/80 shadow-2xs space-y-4">
+                <h3 className="font-heading font-extrabold text-base text-gray-900">
+                  Payment Methods
+                </h3>
+
+                {paymentMethodSplitList.length === 0 ? (
+                  <p className="text-xs text-gray-400 font-medium py-3 text-center bg-gray-50/70 rounded-2xl border border-gray-100">
+                    No transactions recorded yet
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {paymentMethodSplitList.map((pay, i) => (
+                      <div key={i} className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-gray-700">{pay.method}</span>
+                        <span className="font-extrabold text-gray-900">{pay.percentage}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+
+          {/* Recent Orders Section */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-heading font-extrabold text-xl text-gray-900">
+                  Recent Customer Orders
+                </h3>
+                <p className="text-xs text-gray-500 font-semibold">
+                  Live order transactions and quick status controls
+                </p>
+              </div>
+              <Link
+                to="/admin/orders/all"
+                className="text-xs font-extrabold text-[#D81B60] hover:underline flex items-center gap-1"
+              >
+                <span>View All Orders</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <DataTable
+              columns={recentOrdersColumns}
+              data={ordersList}
+              searchKey={(r, q) =>
+                String(r.id || '').toLowerCase().includes(q) ||
+                String(r.customerName || '').toLowerCase().includes(q) ||
+                String(r.customerPhone || '').toLowerCase().includes(q)
+              }
+              searchPlaceholder="Search recent orders by ID, customer, phone..."
+            />
+          </div>
+
+          {/* Low Stock Alert Box */}
+          {lowStockItems.length > 0 && (
+            <div className="bg-amber-50/70 border border-amber-200 rounded-3xl p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-amber-100 text-amber-800 rounded-2xl">
+                    <AlertTriangle className="w-5 h-5 stroke-[2.2]" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-extrabold text-base text-amber-900">
+                      Low Stock Alert ({lowStockItems.length} Products)
+                    </h3>
+                    <p className="text-xs text-amber-700 font-medium">
+                      The following items are below their reorder threshold.
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to="/admin/inventory"
+                  className="text-xs font-extrabold text-amber-900 hover:underline flex items-center gap-1"
+                >
+                  <span>Manage Inventory</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {lowStockItems.slice(0, 3).map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-white p-3.5 rounded-2xl border border-amber-200 flex items-center gap-3"
+                  >
+                    <img
+                      src={item.images?.[0]}
+                      alt={item.name}
+                      className="w-12 h-12 rounded-xl object-cover"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-extrabold text-gray-900 truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] font-bold text-amber-700 mt-0.5">
+                        Stock Left: {item.stock} units
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
-
     </div>
   );
 }

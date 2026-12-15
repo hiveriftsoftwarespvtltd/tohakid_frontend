@@ -818,6 +818,19 @@ export const ShopProvider = ({ children }) => {
     return { success: true, user: fallbackUser };
   };
 
+  const completeAuthSession = async (authPayload) => {
+    const token = authPayload?.accessToken;
+    const authUser = authPayload?.user;
+    if (!token || !authUser) return false;
+    if (String(authUser.role || '').toUpperCase() === 'ADMIN') return false;
+
+    localStorage.setItem('tohay_access_token', token);
+    setIsLoggedIn(true);
+    setUser(authUser);
+    await fetchBackendData();
+    return true;
+  };
+
   const signupUser = async ({ name, email, phone, password }) => {
     try {
       const res = await authService.signup({ name, email, phone, password });
@@ -977,6 +990,7 @@ export const ShopProvider = ({ children }) => {
         user,
         isLoggedIn,
         loginUser,
+        completeAuthSession,
         signupUser,
         logoutUser,
         updateUserProfile,
