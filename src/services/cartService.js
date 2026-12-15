@@ -19,6 +19,10 @@ export const cartService = {
     return await apiClient.patch(`/cart/items/${productId}`, { size, delta });
   },
 
+  async updateItemSize(productId, oldSize, newSize) {
+    return await apiClient.patch(`/cart/items/${productId}/size`, { oldSize, newSize });
+  },
+
   async removeFromCart(productId, size) {
     return await apiClient.delete(`/cart/items/${productId}`, { size });
   },

@@ -19,7 +19,12 @@ export default function AdminReports() {
   }, [grossRevenue]);
 
   const shippingCollected = useMemo(() => {
-    return (ordersList || []).filter((o) => Number(o.totalAmount || 0) < 1499).length * 99;
+    return (ordersList || []).reduce(
+      (sum, o) =>
+        sum +
+        (o.shipping !== undefined ? Number(o.shipping || 0) : Number(o.totalAmount || 0) < 1500 ? 99 : 0),
+      0,
+    );
   }, [ordersList]);
 
   const totalDiscounts = useMemo(() => {

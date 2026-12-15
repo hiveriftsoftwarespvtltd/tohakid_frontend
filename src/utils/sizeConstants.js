@@ -32,6 +32,27 @@ export const ADMIN_YEAR_SIZES = [
   ...STANDARD_TWO_YEAR_SIZES,
 ];
 
+/**
+ * Merges multiple size arrays while preserving order and deduplicating
+ * by normalized size key (e.g. trims whitespace and ignores casing differences).
+ */
+export const mergeUniqueSizes = (...sizeLists) => {
+  const seen = new Set();
+  const merged = [];
+  for (const list of sizeLists) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      const clean = String(raw || '').trim();
+      const key = normalizeSizeKey(clean);
+      if (clean && key && !seen.has(key)) {
+        seen.add(key);
+        merged.push(clean);
+      }
+    }
+  }
+  return merged;
+};
+
 export const STANDARD_NUMERIC_SIZES = [
   '14', '16', '18', '20', '22', '24', '26', '28', '30', '32', '34', '36', '38',
 ];

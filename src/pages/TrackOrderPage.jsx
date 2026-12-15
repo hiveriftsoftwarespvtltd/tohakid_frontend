@@ -11,10 +11,19 @@ import {
   Calendar,
   Loader2,
   FileText,
+  MapPin,
 } from 'lucide-react';
 import { orderService } from '../services/orderService';
 import { formatImageUrl } from '../utils/imageUtils';
 import InvoiceModal from '../components/InvoiceModal';
+import { DEFAULT_SELLER_INFO, maskPanNumber } from '../utils/sellerUtils';
+
+const TRACK_SELLER_FALLBACK = {
+  name: DEFAULT_SELLER_INFO.storeName,
+  address: DEFAULT_SELLER_INFO.address,
+  pan: maskPanNumber(DEFAULT_SELLER_INFO.pan),
+  email: DEFAULT_SELLER_INFO.contactEmail,
+};
 
 export default function TrackOrderPage() {
   const [searchParams] = useSearchParams();
@@ -117,6 +126,12 @@ export default function TrackOrderPage() {
       awbNumber: data.awbNumber || data.courier?.trackingNumber || '',
       estimatedDelivery: data.estimatedDelivery || (isDelivered ? 'Delivered' : '3-5 Business Days'),
       address: data.address || '',
+      seller: {
+        name: data.seller?.name || TRACK_SELLER_FALLBACK.name,
+        address: data.seller?.address || TRACK_SELLER_FALLBACK.address,
+        pan: data.seller?.pan ? maskPanNumber(data.seller.pan) : TRACK_SELLER_FALLBACK.pan,
+        email: data.seller?.email || TRACK_SELLER_FALLBACK.email,
+      },
       items: data.items || [],
       rawOrder: { ...data, id: data.id || data.orderNumber || cleanId },
       steps
@@ -300,6 +315,25 @@ export default function TrackOrderPage() {
               </div>
             </div>
           )}
+
+          {/* Seller & Dispatch Details */}
+          <div className="p-4 bg-gray-50/80 rounded-2xl border border-gray-200/80 text-xs space-y-1.5">
+            <div className="flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[11px] text-gray-700">
+              <MapPin className="w-3.5 h-3.5 text-[#D81B60]" />
+              <span>Seller Details</span>
+            </div>
+            <p className="font-bold text-gray-900">
+              Seller: {trackedOrder.seller?.name || TRACK_SELLER_FALLBACK.name}
+            </p>
+            <p className="text-gray-600 leading-relaxed">
+              Address: {trackedOrder.seller?.address || TRACK_SELLER_FALLBACK.address}
+            </p>
+            <p className="text-gray-600 font-mono">
+              PAN: <strong className="text-gray-900">{trackedOrder.seller?.pan || TRACK_SELLER_FALLBACK.pan}</strong>
+              {' · '}
+              Email: <strong className="text-gray-900 font-sans">{trackedOrder.seller?.email || TRACK_SELLER_FALLBACK.email}</strong>
+            </p>
+          </div>
 
           <div className="p-4 bg-pink-50/70 rounded-2xl border border-pink-100 text-xs text-[#D81B60] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <span>Need assistance with your package delivery?</span>

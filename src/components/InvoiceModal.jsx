@@ -1,21 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Printer } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { DEFAULT_SELLER_INFO, maskPanNumber } from '../utils/sellerUtils';
 
-const DEFAULT_STORE_INFO = {
-  storeName: 'Tohay Kids Festive Wear',
-  legalEntityName: 'Tohay Kids',
-  gstin: '08AXXPK4042L1ZU',
-  pan: 'AXXPK4042L',
-  state: 'Rajasthan',
-  hsnCode: '6209',
-  invoicePrefix: 'INV-',
-  contactEmail: 'tohaykids@gmail.com',
-  supportPhone: '+91 92618 74142',
-  address:
-    '7-KHA-9 Jaipur Jawahar Nagar Sector 7, Behind Old Antra Hospital, Jaipur, Rajasthan 302004',
-  gstTaxRate: 5,
-};
+const DEFAULT_STORE_INFO = DEFAULT_SELLER_INFO;
 
 let cachedStoreSettings = null;
 
@@ -47,7 +35,6 @@ export default function InvoiceModal({ isOpen, onClose, order, storeSettings: pr
     }
     if (cachedStoreSettings) {
       setLiveSettings(cachedStoreSettings);
-      return;
     }
 
     let cancelled = false;
@@ -72,6 +59,7 @@ export default function InvoiceModal({ isOpen, onClose, order, storeSettings: pr
   if (!isOpen || !order) return null;
 
   const store = { ...DEFAULT_STORE_INFO, ...(propSettings || liveSettings) };
+  const maskedPan = maskPanNumber(store.pan);
 
   const orderId = order.id || order.orderNumber || order._id || 'ORDER';
   const invoiceNumber = `${store.invoicePrefix || 'INV-'}${orderId}`;
@@ -205,7 +193,7 @@ export default function InvoiceModal({ isOpen, onClose, order, storeSettings: pr
               <p class="brand">${escapeHtml(store.storeName)}</p>
               <p class="muted"><strong>${escapeHtml(store.legalEntityName)}</strong></p>
               <p class="muted">${escapeHtml(store.address)}</p>
-              <p class="muted">GSTIN: <strong>${escapeHtml(store.gstin)}</strong> | PAN: <strong>${escapeHtml(store.pan)}</strong></p>
+              <p class="muted">GSTIN: <strong>${escapeHtml(store.gstin)}</strong> | PAN: <strong>${escapeHtml(maskedPan)}</strong></p>
               <p class="muted">Email: ${escapeHtml(store.contactEmail)} | Phone: ${escapeHtml(store.supportPhone)}</p>
             </div>
             <div style="text-align:right;">
@@ -358,7 +346,7 @@ export default function InvoiceModal({ isOpen, onClose, order, storeSettings: pr
               <p className="text-[11px] text-gray-700 font-bold">{store.legalEntityName}</p>
               <p className="text-[11px] text-gray-500 max-w-sm">{store.address}</p>
               <p className="text-[11px] text-gray-700 font-mono">
-                GSTIN: <strong>{store.gstin}</strong> | PAN: <strong>{store.pan}</strong>
+                GSTIN: <strong>{store.gstin}</strong> | PAN: <strong>{maskedPan}</strong>
               </p>
               <p className="text-[11px] text-gray-500">
                 {store.contactEmail} | {store.supportPhone}

@@ -1,12 +1,36 @@
 import React, { useState } from 'react';
-import { Plus, Tag, Trash2, Edit, Calendar, X, Check, ToggleLeft, ToggleRight, Sparkles, Percent, IndianRupee } from 'lucide-react';
+import { Plus, Tag, Trash2, Edit, X, Sparkles, Users, UserCheck } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 
+function parseEmailList(raw) {
+  return Array.from(
+    new Set(
+      String(raw || '')
+        .split(/[\n,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.includes('@')),
+    ),
+  );
+}
+
+function parsePhoneList(raw) {
+  return Array.from(
+    new Set(
+      String(raw || '')
+        .split(/[\n,;]+/)
+        .map((s) => String(s).replace(/\D/g, ''))
+        .filter((digits) => digits.length >= 10)
+        .map((digits) => digits.slice(-10)),
+    ),
+  );
+}
+
 export default function AdminCoupons() {
   const {
     couponsList,
+    customersList,
     addCoupon,
     updateCoupon,
     toggleCouponStatus,
@@ -26,7 +50,11 @@ export default function AdminCoupons() {
     maxDiscount: 500,
     usageLimit: 500,
     status: 'Active',
-    expiryDate: '2026-12-31'
+    expiryDate: '2026-12-31',
+    isUserSpecific: false,
+    assignedUserName: '',
+    allowedUserPhonesText: '',
+    allowedUserEmailsText: '',
   };
 
   const [couponForm, setCouponForm] = useState(initialFormState);
@@ -39,6 +67,11 @@ export default function AdminCoupons() {
 
   const handleOpenEditModal = (coupon) => {
     setEditingCoupon(coupon);
+    const allowedPhones = Array.isArray(coupon.allowedUserPhones) ? coupon.allowedUserPhones : [];
+    const allowedEmails = Array.isArray(coupon.allowedUserEmails) ? coupon.allowedUserEmails : [];
+    const isRestricted =
+      Boolean(coupon.isUserSpecific) || allowedPhones.length > 0 || allowedEmails.length > 0;
+
     setCouponForm({
       code: coupon.code || '',
       discountType: coupon.discountType || (coupon.type === 'FIXED' ? 'Fixed Amount' : 'Percentage'),
@@ -47,9 +80,33 @@ export default function AdminCoupons() {
       maxDiscount: coupon.maxDiscount ?? coupon.maximumDiscount ?? 500,
       usageLimit: coupon.usageLimit ?? 500,
       status: coupon.status || (coupon.isActive !== false ? 'Active' : 'Inactive'),
-      expiryDate: coupon.expiryDate ? new Date(coupon.expiryDate).toISOString().split('T')[0] : '2026-12-31'
+      expiryDate: coupon.expiryDate ? new Date(coupon.expiryDate).toISOString().split('T')[0] : '2026-12-31',
+      isUserSpecific: isRestricted,
+      assignedUserName: coupon.assignedUserName || '',
+      allowedUserPhonesText: allowedPhones.join(', '),
+      allowedUserEmailsText: allowedEmails.join(', '),
     });
     setShowCouponModal(true);
+  };
+
+  const handleCustomerPresetSelect = (customerId) => {
+    if (!customerId) return;
+    const found = (customersList || []).find(
+      (c) => String(c.id || c._id || c.email) === String(customerId),
+    );
+    if (!found) return;
+
+    const existingPhones = parsePhoneList(couponForm.allowedUserPhonesText);
+    const existingEmails = parseEmailList(couponForm.allowedUserEmailsText);
+    const nextPhones = parsePhoneList([...existingPhones, found.phone || ''].join(','));
+    const nextEmails = parseEmailList([...existingEmails, found.email || ''].join(','));
+
+    setCouponForm((prev) => ({
+      ...prev,
+      assignedUserName: prev.assignedUserName || found.name || '',
+      allowedUserPhonesText: nextPhones.join(', '),
+      allowedUserEmailsText: nextEmails.join(', '),
+    }));
   };
 
   const handleCouponSubmit = async (e) => {
@@ -59,13 +116,25 @@ export default function AdminCoupons() {
       return;
     }
 
+    const allowedUserPhones = couponForm.isUserSpecific
+      ? parsePhoneList(couponForm.allowedUserPhonesText)
+      : [];
+    const allowedUserEmails = couponForm.isUserSpecific
+      ? parseEmailList(couponForm.allowedUserEmailsText)
+      : [];
+
+    if (couponForm.isUserSpecific && allowedUserPhones.length === 0 && allowedUserEmails.length === 0) {
+      showToast('Please enter at least one valid 10-digit Phone Number or Email for dedicated user coupon.');
+      return;
+    }
+
     const dType = couponForm.discountType;
     const typeEnum = dType === 'Fixed Amount' ? 'FIXED' : dType === 'Free Shipping' ? 'FREE_SHIPPING' : 'PERCENTAGE';
     const val = Number(couponForm.discountValue) || 0;
     const minVal = Number(couponForm.minOrderValue) || 0;
+    const maxCap = Math.max(0, Number(couponForm.maxDiscount) || 0);
 
     const payload = {
-      ...couponForm,
       code: couponForm.code.trim().toUpperCase(),
       discountType: dType,
       type: typeEnum,
@@ -73,8 +142,16 @@ export default function AdminCoupons() {
       value: val,
       minOrderValue: minVal,
       minimumOrderValue: minVal,
+      maxDiscount: maxCap,
+      maximumDiscount: maxCap,
       usageLimit: Number(couponForm.usageLimit) || 100,
-      isActive: couponForm.status === 'Active'
+      status: couponForm.status,
+      expiryDate: couponForm.expiryDate,
+      isActive: couponForm.status === 'Active',
+      isUserSpecific: Boolean(couponForm.isUserSpecific),
+      assignedUserName: couponForm.isUserSpecific ? couponForm.assignedUserName.trim() : '',
+      allowedUserPhones,
+      allowedUserEmails,
     };
 
     if (editingCoupon) {
@@ -130,6 +207,42 @@ export default function AdminCoupons() {
       render: (row) => {
         const minVal = row.minOrderValue ?? row.minimumOrderValue ?? 0;
         return <span className="font-semibold text-gray-800">₹{minVal.toLocaleString('en-IN')}</span>;
+      }
+    },
+    {
+      key: 'isUserSpecific',
+      label: 'Audience',
+      render: (row) => {
+        const phones = Array.isArray(row.allowedUserPhones) ? row.allowedUserPhones : [];
+        const emails = Array.isArray(row.allowedUserEmails) ? row.allowedUserEmails : [];
+        const restricted = Boolean(row.isUserSpecific) || phones.length > 0 || emails.length > 0;
+        if (!restricted) {
+          return (
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-700">
+              <Users className="w-3 h-3" />
+              All Customers
+            </span>
+          );
+        }
+        const primaryTarget = row.assignedUserName || phones[0] || emails[0] || 'Restricted';
+        const extraCount = Math.max(0, phones.length + emails.length - 1);
+        return (
+          <div className="space-y-0.5">
+            <span
+              title={`Phones: ${phones.join(', ') || 'None'} | Emails: ${emails.join(', ') || 'None'}`}
+              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-pink-50 text-[#D81B60] border border-pink-200"
+            >
+              <UserCheck className="w-3 h-3" />
+              {primaryTarget}
+              {extraCount > 0 && !row.assignedUserName ? ` +${extraCount}` : ''}
+            </span>
+            {(phones.length > 0 || emails.length > 0) && (
+              <p className="text-[10px] text-gray-500 font-mono truncate max-w-[170px]">
+                {phones[0] || emails[0]}
+              </p>
+            )}
+          </div>
+        );
       }
     },
     {
@@ -243,7 +356,7 @@ export default function AdminCoupons() {
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setShowCouponModal(false)} />
           <form
             onSubmit={handleCouponSubmit}
-            className="relative bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full z-10 shadow-2xl border border-pink-100 space-y-4"
+            className="relative bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full z-10 shadow-2xl border border-pink-100 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="font-heading font-extrabold text-lg text-gray-900 flex items-center gap-2">
@@ -303,16 +416,30 @@ export default function AdminCoupons() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">
-                    Min Order Value (₹)
+                    Min Order (₹)
                   </label>
                   <input
                     type="number"
                     value={couponForm.minOrderValue}
                     onChange={(e) => setCouponForm({ ...couponForm, minOrderValue: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold mt-1"
+                    className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold mt-1"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider">
+                    Max Cap (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0 = No cap"
+                    value={couponForm.maxDiscount}
+                    onChange={(e) => setCouponForm({ ...couponForm, maxDiscount: e.target.value })}
+                    className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold mt-1"
                   />
                 </div>
 
@@ -324,7 +451,7 @@ export default function AdminCoupons() {
                     type="number"
                     value={couponForm.usageLimit}
                     onChange={(e) => setCouponForm({ ...couponForm, usageLimit: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold mt-1"
+                    className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold mt-1"
                   />
                 </div>
               </div>
@@ -355,6 +482,114 @@ export default function AdminCoupons() {
                     className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold mt-1"
                   />
                 </div>
+              </div>
+
+              {/* Dedicated User Targeting Section */}
+              <div className="border-t border-gray-100 pt-3 space-y-3">
+                <div>
+                  <label className="text-[11px] font-extrabold uppercase text-gray-600 tracking-wider block mb-1.5">
+                    Coupon Audience
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCouponForm({ ...couponForm, isUserSpecific: false })}
+                      className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        !couponForm.isUserSpecific
+                          ? 'bg-pink-50 border-[#D81B60] text-[#D81B60]'
+                          : 'bg-gray-50 border-gray-200 text-gray-600'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      All Customers
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCouponForm({ ...couponForm, isUserSpecific: true })}
+                      className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        couponForm.isUserSpecific
+                          ? 'bg-pink-50 border-[#D81B60] text-[#D81B60]'
+                          : 'bg-gray-50 border-gray-200 text-gray-600'
+                      }`}
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      Dedicated User(s)
+                    </button>
+                  </div>
+                </div>
+
+                {couponForm.isUserSpecific && (
+                  <div className="bg-pink-50/60 border border-pink-100 rounded-2xl p-3.5 space-y-2.5">
+                    {Array.isArray(customersList) && customersList.length > 0 && (
+                      <div>
+                        <label className="text-[10px] font-extrabold uppercase text-gray-600 tracking-wider">
+                          Quick Pick Customer (Optional)
+                        </label>
+                        <select
+                          defaultValue=""
+                          onChange={(e) => {
+                            handleCustomerPresetSelect(e.target.value);
+                            e.target.value = '';
+                          }}
+                          className="w-full px-3 py-2 bg-white border border-pink-200 rounded-xl text-xs font-semibold mt-1"
+                        >
+                          <option value="">-- Select registered customer --</option>
+                          {customersList.map((c) => {
+                            const key = c.id || c._id || c.email;
+                            return (
+                              <option key={key} value={key}>
+                                {c.name || 'Customer'} ({c.phone || c.email || 'No contact'})
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-gray-600 tracking-wider">
+                        Assigned User Name / Label
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Dr Neelam Khatri"
+                        value={couponForm.assignedUserName}
+                        onChange={(e) => setCouponForm({ ...couponForm, assignedUserName: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-pink-200 rounded-xl text-xs font-semibold mt-1"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-gray-600 tracking-wider">
+                        Allowed Mobile Number(s)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="9876543210, 9123456789"
+                        value={couponForm.allowedUserPhonesText}
+                        onChange={(e) => setCouponForm({ ...couponForm, allowedUserPhonesText: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-pink-200 rounded-xl text-xs font-mono font-semibold mt-1"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-gray-600 tracking-wider">
+                        Allowed Email(s)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="vip@example.com, parent@tohaykids.com"
+                        value={couponForm.allowedUserEmailsText}
+                        onChange={(e) => setCouponForm({ ...couponForm, allowedUserEmailsText: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-pink-200 rounded-xl text-xs font-semibold mt-1"
+                      />
+                    </div>
+
+                    <p className="text-[10px] text-pink-700 font-semibold leading-relaxed">
+                      Magic Checkout aur Shopping Bag mein yeh coupon sirf match hone wale Phone Number ya Email wale customer ko hi apply hoga aur baaki users ko popup list mein hide rahega.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 

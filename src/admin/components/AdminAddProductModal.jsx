@@ -7,10 +7,10 @@ import Swal from 'sweetalert2';
 import { useAdmin } from '../context/AdminContext';
 import { compressImage, compressImageToFile } from '../../utils/imageCompressor';
 import { uploadService } from '../../services/uploadService';
-import { ADMIN_YEAR_SIZES } from '../../utils/sizeConstants';
+import { ADMIN_YEAR_SIZES, mergeUniqueSizes } from '../../utils/sizeConstants';
 
 export default function AdminAddProductModal({ isOpen, onClose }) {
-  const { addProduct, categoriesList } = useAdmin();
+  const { addProduct, categoriesList, globalSizeOptions } = useAdmin();
   const fileInputRef = useRef(null);
 
 
@@ -58,7 +58,10 @@ export default function AdminAddProductModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  const availableSizeOptions = ADMIN_YEAR_SIZES;
+  const availableSizeOptions = mergeUniqueSizes(
+    globalSizeOptions || ADMIN_YEAR_SIZES,
+    sizes,
+  );
 
   const handleNameChange = (val) => {
     setFormData((prev) => ({

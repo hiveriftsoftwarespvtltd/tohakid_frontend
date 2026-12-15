@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { Eye, Truck, Loader2, Download, Calendar, X, Package, CheckCircle2, AlertCircle, XCircle, RefreshCw, RotateCcw } from 'lucide-react';
+import { Eye, Truck, Loader2, Download, Calendar, X, Package, CheckCircle2, AlertCircle, XCircle, RefreshCw, RotateCcw, Lock } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { useAdmin } from '../context/AdminContext';
 import DataTable from '../components/DataTable';
@@ -162,6 +162,16 @@ export default function AdminOrders() {
       canCreateReversePickup,
       canCancelReversePickup,
     };
+
+    if (deliveryStatus === 'CANCELLED') {
+      return {
+        hasActiveShipment: false,
+        pickupAlreadyRequested: false,
+        eligible: false,
+        reason: row.awbNumber ? `Cancelled (AWB: ${row.awbNumber})` : 'Shipment cancelled',
+        ...reverseExtras,
+      };
+    }
 
     if (!['CONFIRMED', 'PROCESSING'].includes(status)) {
       return { hasActiveShipment: false, pickupAlreadyRequested: false, eligible: false, reason: 'Confirm / Processing required', ...reverseExtras };
@@ -804,32 +814,72 @@ export default function AdminOrders() {
       label: 'Quick Update',
       sortable: false,
       cellClassName: 'whitespace-nowrap',
-      render: (row) => (
-        <div className="flex items-center gap-2 whitespace-nowrap">
-          <Link
-            to={`/admin/orders/details/${row.id}`}
-            className="p-1.5 text-gray-500 hover:text-[#D81B60] hover:bg-pink-50 rounded-lg transition-colors shrink-0"
-            title="View Full Order Invoice & Timeline"
-          >
-            <Eye className="w-4 h-4" />
-          </Link>
+      render: (row) => {
+        const orderStatus = String(row.orderStatus || '').trim().toUpperCase();
+        const deliveryStatus = String(row.deliveryStatus || 'NOT_SHIPPED').trim().toUpperCase();
+        const { hasActiveShipment } = getOrderShipmentInfo(row);
+        const isStaleCancelled = deliveryStatus === 'CANCELLED' && orderStatus !== 'CANCELLED';
+        const isTerminal =
+          ['DELIVERED', 'CANCELLED', 'RETURN_REQUESTED', 'RETURNED', 'REFUNDED'].includes(orderStatus) ||
+          deliveryStatus === 'DELIVERED' ||
+          deliveryStatus === 'CANCELLED';
 
-          <select
-            value={String(row.orderStatus || '').trim().toUpperCase()}
-            onChange={(e) => handleQuickStatusChange(row, e.target.value)}
-            disabled={Boolean(busyOrderMap[row.id])}
-            className="bg-gray-50 border border-gray-200 text-xs font-bold text-gray-800 rounded-xl px-2.5 py-1.5 focus:ring-1 focus:ring-[#D81B60] cursor-pointer disabled:opacity-60"
-          >
-            <option value="PENDING">Pending</option>
-            <option value="CONFIRMED">Confirmed</option>
-            <option value="PROCESSING">Processing</option>
-            <option value="SHIPPED">Shipped</option>
-            <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
-            <option value="DELIVERED">Delivered</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
-        </div>
-      )
+        return (
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <Link
+              to={`/admin/orders/details/${row.id}`}
+              className="p-1.5 text-gray-500 hover:text-[#D81B60] hover:bg-pink-50 rounded-lg transition-colors shrink-0"
+              title="View Full Order Invoice & Timeline"
+            >
+              <Eye className="w-4 h-4" />
+            </Link>
+
+            {isStaleCancelled ? (
+              <button
+                type="button"
+                onClick={() => handleQuickStatusChange(row, 'CANCELLED')}
+                disabled={Boolean(busyOrderMap[row.id])}
+                title="Delhivery AWB is cancelled; mark order status as Cancelled"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-extrabold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <XCircle className="w-3 h-3" />
+                <span>Mark Cancelled</span>
+              </button>
+            ) : isTerminal ? (
+              <span
+                title="Final order status is locked"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-500 border border-gray-200 text-[11px] font-bold"
+              >
+                <Lock className="w-3 h-3" />
+                <span>Locked</span>
+              </span>
+            ) : hasActiveShipment ? (
+              <span
+                title="Transit status updates automatically via Delhivery tracking & webhook"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-bold"
+              >
+                <Truck className="w-3 h-3" />
+                <span>Auto · Delhivery</span>
+              </span>
+            ) : (
+              <select
+                value={orderStatus}
+                onChange={(e) => handleQuickStatusChange(row, e.target.value)}
+                disabled={Boolean(busyOrderMap[row.id])}
+                className="bg-gray-50 border border-gray-200 text-xs font-bold text-gray-800 rounded-xl px-2.5 py-1.5 focus:ring-1 focus:ring-[#D81B60] cursor-pointer disabled:opacity-60"
+              >
+                <option value="PENDING">Pending</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="SHIPPED">Shipped (Manual)</option>
+                <option value="OUT_FOR_DELIVERY">Out for Delivery (Manual)</option>
+                <option value="DELIVERED">Delivered (Manual)</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+            )}
+          </div>
+        );
+      }
     }
   ];
 

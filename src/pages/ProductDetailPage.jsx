@@ -332,8 +332,8 @@ export default function ProductDetailPage() {
     );
     const pricedItem = pricing.items[0];
     const subtotal = pricing.subtotal;
-    const shipping = 0;
-    const total = pricing.subtotal;
+    const shipping = pricing.shippingFee;
+    const total = subtotal + shipping;
     const defaultAddr = addresses?.find((a) => a.isDefault) || addresses?.[0] || null;
 
     const singleItem = [
@@ -805,7 +805,7 @@ export default function ProductDetailPage() {
               </div>
               <div className="flex items-center gap-2 p-2 sm:p-2.5 bg-blue-50/50 rounded-xl border border-blue-100/80">
                 <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 shrink-0" />
-                <span className="font-bold text-gray-700 leading-tight">Free Ship &gt; ₹1499</span>
+                <span className="font-bold text-gray-700 leading-tight">Free Ship ₹1500+</span>
               </div>
               <div className="flex items-center gap-2 p-2 sm:p-2.5 bg-amber-50/50 rounded-xl border border-amber-100/80">
                 <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600 shrink-0" />

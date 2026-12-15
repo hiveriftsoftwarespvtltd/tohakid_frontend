@@ -158,6 +158,14 @@ export default function DelhiveryShippingPanel({ order, onOrderUpdated, showToas
   const fallbackEligibility = (() => {
     const status = String(currentOrder.orderStatus || '').toUpperCase();
     const payStatus = String(currentOrder.paymentStatus || '').toUpperCase();
+    if (String(deliveryStatus).toUpperCase() === 'CANCELLED') {
+      return {
+        eligible: false,
+        reasons: [
+          `Delhivery shipment${currentOrder.awbNumber ? ` (AWB ${currentOrder.awbNumber})` : ''} is cancelled.`,
+        ],
+      };
+    }
     if (!['CONFIRMED', 'PROCESSING'].includes(status)) {
       return {
         eligible: false,

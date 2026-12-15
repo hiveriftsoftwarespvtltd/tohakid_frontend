@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import { products as storeProducts } from '../../data/products';
 import {
   adminCategories as seedCategories,
@@ -23,6 +23,8 @@ import { returnService } from '../../services/returnService';
 import { paymentService } from '../../services/paymentService';
 import { userService } from '../../services/userService';
 import { adminService } from '../../services/adminService';
+import { ADMIN_YEAR_SIZES, mergeUniqueSizes } from '../../utils/sizeConstants';
+import { normalizeSizeKey } from '../../utils/variantStorage';
 import { authService } from '../../services/authService';
 import { genderCardService } from '../../services/genderCardService';
 
@@ -61,14 +63,22 @@ export const AdminProvider = ({ children }) => {
     state: 'Rajasthan',
     hsnCode: '6209',
     invoicePrefix: 'INV-',
-    contactEmail: 'tohaykids@gmail.com',
+    contactEmail: 'info@tohaykids.com',
     supportPhone: '+91 92618 74142',
     currencySymbol: '₹',
     currencyCode: 'INR',
-    address: '7-KHA-9 Jaipur Jawahar Nagar Sector 7, Behind Old Antra Hospital, Jaipur, Rajasthan 302004',
-    freeShippingThreshold: 1499,
+    address: '7-KHA-9 Jaipur Jawahar Nagar Sector 7 behind old Antra Hospital, Jaipur, Rajasthan, India 302004',
+    freeShippingThreshold: 1500,
     standardShippingFee: 99,
     gstTaxRate: 5,
+    customSizes: (() => {
+      try {
+        const cached = JSON.parse(localStorage.getItem('tohay_admin_custom_sizes') || '[]');
+        return Array.isArray(cached) ? cached : [];
+      } catch {
+        return [];
+      }
+    })(),
     adminProfile: {
       name: 'Admin (Tohay Store)',
       email: 'tohaykids@gmail.com',
@@ -189,7 +199,20 @@ export const AdminProvider = ({ children }) => {
       if (dashRes?.data) setAnalyticsMetrics(dashRes.data);
 
       const setRes = val(11);
-      if (setRes?.data) setStoreSettings((prev) => ({ ...prev, ...setRes.data }));
+      if (setRes?.data) {
+        setStoreSettings((prev) => {
+          const mergedCustom = mergeUniqueSizes(
+            setRes.data.customSizes || [],
+            prev.customSizes || [],
+          );
+          try {
+            localStorage.setItem('tohay_admin_custom_sizes', JSON.stringify(mergedCustom));
+          } catch {
+            // ignore storage errors
+          }
+          return { ...prev, ...setRes.data, customSizes: mergedCustom };
+        });
+      }
     } catch (err) {
       console.warn('Admin backend fetch warning:', err);
     } finally {
@@ -694,6 +717,45 @@ export const AdminProvider = ({ children }) => {
     showToast('All notifications marked as read.');
   };
 
+  const globalSizeOptions = useMemo(() => {
+    const productSizes = (productsList || []).flatMap((p) => {
+      const fromSizes = Array.isArray(p?.sizes) ? p.sizes : [];
+      const fromVariants = Array.isArray(p?.sizeVariants)
+        ? p.sizeVariants.map((v) => v?.size).filter(Boolean)
+        : [];
+      return [...fromSizes, ...fromVariants];
+    });
+    return mergeUniqueSizes(
+      ADMIN_YEAR_SIZES,
+      storeSettings.customSizes || [],
+      productSizes,
+    );
+  }, [productsList, storeSettings.customSizes]);
+
+  const addCustomSizeOption = async (rawSize) => {
+    const clean = String(rawSize || '').trim();
+    if (!clean) return;
+
+    const standardSet = new Set(ADMIN_YEAR_SIZES.map((s) => normalizeSizeKey(s)));
+    const nextCustomSizes = mergeUniqueSizes(
+      storeSettings.customSizes || [],
+      [clean],
+    ).filter((s) => !standardSet.has(normalizeSizeKey(s)));
+
+    try {
+      localStorage.setItem('tohay_admin_custom_sizes', JSON.stringify(nextCustomSizes));
+    } catch {
+      // ignore storage errors
+    }
+
+    setStoreSettings((prev) => ({ ...prev, customSizes: nextCustomSizes }));
+    try {
+      await adminService.updateStoreSettings({ customSizes: nextCustomSizes });
+    } catch {
+      // keep local custom size option even if offline
+    }
+  };
+
   const saveStoreSettings = async (newSettings) => {
     try {
       const res = await adminService.updateStoreSettings(newSettings);
@@ -725,6 +787,8 @@ export const AdminProvider = ({ children }) => {
         analyticsMetrics,
         storeSettings,
         setStoreSettings: saveStoreSettings,
+        globalSizeOptions,
+        addCustomSizeOption,
         isLoading,
         isRefreshing,
 

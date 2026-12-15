@@ -5,8 +5,13 @@ export const couponService = {
     return await apiClient.get('/coupons');
   },
 
-  async validateCoupon(code, cartTotal) {
-    return await apiClient.post('/coupons/validate', { code, cartTotal });
+  async validateCoupon(code, cartTotal, identity = {}) {
+    return await apiClient.post('/coupons/validate', {
+      code,
+      cartTotal,
+      userEmail: identity?.email || '',
+      userPhone: identity?.phone || '',
+    });
   },
 
   async createCoupon(data) {

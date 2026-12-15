@@ -114,15 +114,26 @@ export const launchRazorpayMagicCheckout = async ({
     const cleanEmail = String(customer?.email || shippingAddress?.email || '').trim();
     const cleanName = String(customer?.name || shippingAddress?.name || '').trim();
 
+    const computedSubtotal =
+      Number.isFinite(Number(subtotal)) && Number(subtotal) > 0
+        ? Number(subtotal)
+        : Math.max(0, Number(amount) - (Number(shipping) || 0));
+
+    // Create the Razorpay order using merchandise payable (without shipping),
+    // because Razorpay Magic Checkout appends shipping_fee dynamically via /magic-checkout/shipping.
+    const gatewayOrderRupees = Math.max(1, Number(amount) - (Number(shipping) || 0));
+
     const receipt = `rcpt_magic_${Date.now()}`;
     const orderRes = await paymentService.createMagicOrder(
-      amount,
+      gatewayOrderRupees,
       receipt,
       {
         ...notes,
         source: 'MagicCheckout',
         customer_email: cleanEmail,
         customer_phone: cleanContact,
+        cart_subtotal_paise: String(Math.round(computedSubtotal * 100)),
+        expected_shipping_paise: String(Math.round((Number(shipping) || 0) * 100)),
       },
       formattedLineItems,
     );
@@ -157,25 +168,24 @@ export const launchRazorpayMagicCheckout = async ({
       }
     });
 
-    const computedSubtotal =
-      Number.isFinite(Number(subtotal)) && Number(subtotal) > 0
-        ? Number(subtotal)
-        : amount;
     const computedTax =
       Number.isFinite(Number(tax)) && Number(tax) > 0
         ? Number(tax)
         : Math.round(Math.max(0, computedSubtotal - Number(discount || 0)) * 0.05);
 
+    const hasStorefrontCoupon =
+      Boolean(String(notes?.couponCode || '').trim()) || Number(discount) > 0;
+
     const options = {
       key: keyId,
-      amount: orderData.amount || Math.round(amount * 100),
+      amount: orderData.amount || Math.round(gatewayOrderRupees * 100),
       currency: orderData.currency || 'INR',
       name: 'Tohay Kids Festive',
       description: `Order of ${items?.length || 1} item(s) • ₹${Number(amount).toLocaleString('en-IN')}`,
       image: resolveAbsoluteLogoUrl(),
       order_id: orderId,
       one_click_checkout: true,
-      show_coupons: true,
+      show_coupons: !hasStorefrontCoupon,
       ...(Object.keys(prefill).length > 0 ? { prefill } : {}),
       ...(Object.keys(cleanNotes).length > 0 ? { notes: cleanNotes } : {}),
       theme: {

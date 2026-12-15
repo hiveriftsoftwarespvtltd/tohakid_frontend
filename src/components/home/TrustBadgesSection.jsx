@@ -45,7 +45,7 @@ export default function TrustBadgesSection() {
               Free Shipping
             </h3>
             <p className="text-xs text-gray-500 font-normal mt-0.5 leading-snug">
-              On orders above ₹1499
+              On orders ₹1,500+
             </p>
           </div>
         </div>

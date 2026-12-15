@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { products as fallbackProducts } from '../data/products';
+import dbFallback from '../data/dbFallback.json';
 import { authService } from '../services/authService';
 import { productService } from '../services/productService';
 import { cartService } from '../services/cartService';
@@ -51,11 +52,76 @@ const defaultCategoriesData = [
   { id: 'cat-siblings', name: 'Siblings', slug: 'siblings', status: 'Active' },
 ];
 
+const CACHE_KEYS = {
+  products: 'tohay_cache_products',
+  banners: 'tohay_cache_banners',
+  categories: 'tohay_cache_categories',
+  genderCards: 'tohay_cache_gender_cards',
+  shipping: 'tohay_cache_shipping_settings',
+};
+
+function readCachedCatalog(key, fallbackValue) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallbackValue;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(fallbackValue)) {
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : fallbackValue;
+    }
+    if (parsed && typeof parsed === 'object') {
+      return { ...fallbackValue, ...parsed };
+    }
+    return fallbackValue;
+  } catch {
+    return fallbackValue;
+  }
+}
+
+function writeCachedCatalog(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+}
+
+function filterImageBanners(list) {
+  if (!Array.isArray(list)) return [];
+  const withImages = list.filter((b) => !!(b.imageUrl || b.image));
+  return withImages.length > 0 ? withImages : list;
+}
+
 export const ShopProvider = ({ children }) => {
-  const [products, setProducts] = useState(fallbackProducts);
-  const [banners, setBanners] = useState([]);
-  const [genderCards, setGenderCards] = useState([]);
-  const [categoriesList, setCategoriesList] = useState(defaultCategoriesData);
+  const [products, setProducts] = useState(() => {
+    const base = readCachedCatalog(
+      CACHE_KEYS.products,
+      Array.isArray(dbFallback?.products) && dbFallback.products.length > 0
+        ? dbFallback.products
+        : fallbackProducts,
+    );
+    return base.map(enrichProductWithVariants);
+  });
+  const [banners, setBanners] = useState(() => {
+    const base = readCachedCatalog(
+      CACHE_KEYS.banners,
+      Array.isArray(dbFallback?.banners) ? dbFallback.banners : [],
+    );
+    return filterImageBanners(base);
+  });
+  const [genderCards, setGenderCards] = useState(() =>
+    readCachedCatalog(
+      CACHE_KEYS.genderCards,
+      Array.isArray(dbFallback?.genderCards) ? dbFallback.genderCards : [],
+    ),
+  );
+  const [categoriesList, setCategoriesList] = useState(() =>
+    readCachedCatalog(
+      CACHE_KEYS.categories,
+      Array.isArray(dbFallback?.categories) && dbFallback.categories.length > 0
+        ? dbFallback.categories
+        : defaultCategoriesData,
+    ),
+  );
   const [cart, setCart] = useState(() => {
     const saved = localStorage.getItem('tohay_cart');
     return saved ? JSON.parse(saved) : [];
@@ -85,10 +151,14 @@ export const ShopProvider = ({ children }) => {
   const [discountType, setDiscountType] = useState('PERCENTAGE'); // 'PERCENTAGE' | 'FIXED'
   const [discountValue, setDiscountValue] = useState(0);
   const [discountPercent, setDiscountPercent] = useState(0);
-  const [shippingSettings, setShippingSettings] = useState({
-    freeShippingThreshold: DEFAULT_FREE_SHIPPING_THRESHOLD,
-    standardShippingFee: DEFAULT_STANDARD_SHIPPING_FEE,
-  });
+  const [shippingSettings, setShippingSettings] = useState(() =>
+    readCachedCatalog(CACHE_KEYS.shipping, {
+      freeShippingThreshold:
+        dbFallback?.settings?.freeShippingThreshold ?? DEFAULT_FREE_SHIPPING_THRESHOLD,
+      standardShippingFee:
+        dbFallback?.settings?.standardShippingFee ?? DEFAULT_STANDARD_SHIPPING_FEE,
+    }),
+  );
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState(null);
@@ -122,7 +192,9 @@ export const ShopProvider = ({ children }) => {
       try {
         const prodRes = await productService.getProducts({ limit: 100 });
         if (Array.isArray(prodRes?.data)) {
-          setProducts(prodRes.data.map(enrichProductWithVariants));
+          const enriched = prodRes.data.map(enrichProductWithVariants);
+          setProducts(enriched);
+          writeCachedCatalog(CACHE_KEYS.products, prodRes.data);
         }
       } catch (err) { }
     };
@@ -132,6 +204,7 @@ export const ShopProvider = ({ children }) => {
         const catRes = await categoryService.getCategories();
         if (Array.isArray(catRes?.data) && catRes.data.length > 0) {
           setCategoriesList(catRes.data);
+          writeCachedCatalog(CACHE_KEYS.categories, catRes.data);
         }
       } catch (err) { }
     };
@@ -140,7 +213,9 @@ export const ShopProvider = ({ children }) => {
       try {
         const banRes = await bannerService.getBanners();
         if (Array.isArray(banRes?.data)) {
-          setBanners(banRes.data);
+          const nextBanners = filterImageBanners(banRes.data);
+          setBanners(nextBanners);
+          writeCachedCatalog(CACHE_KEYS.banners, banRes.data);
         }
       } catch (err) { }
     };
@@ -150,6 +225,7 @@ export const ShopProvider = ({ children }) => {
         const gcRes = await genderCardService.getGenderCards();
         if (Array.isArray(gcRes?.data)) {
           setGenderCards(gcRes.data);
+          writeCachedCatalog(CACHE_KEYS.genderCards, gcRes.data);
         }
       } catch (err) { }
     };
@@ -170,58 +246,58 @@ export const ShopProvider = ({ children }) => {
 
   const fetchBackendData = async () => {
     try {
-      // 1. Load catalog products from MongoDB backend database
-      const prodRes = await productService.getProducts({ limit: 100 });
-      if (Array.isArray(prodRes?.data)) {
+      // 1. Fetch all public storefront catalog collections in parallel
+      // so one failing endpoint never blocks the others, and cache live results locally.
+      const results = await Promise.allSettled([
+        productService.getProducts({ limit: 100 }),
+        bannerService.getBanners(),
+        categoryService.getCategories(),
+        genderCardService.getGenderCards(),
+        apiClient.get('/settings'),
+      ]);
+
+      const val = (idx) => (results[idx]?.status === 'fulfilled' ? results[idx].value : null);
+
+      const prodRes = val(0);
+      if (Array.isArray(prodRes?.data) && prodRes.data.length > 0) {
         setProducts(prodRes.data.map(enrichProductWithVariants));
+        writeCachedCatalog(CACHE_KEYS.products, prodRes.data);
       }
 
-      // 1b. Load promotional banners
-      try {
-        const banRes = await bannerService.getBanners();
-        if (Array.isArray(banRes?.data) && banRes.data.length > 0) {
-          // Only set banners that have a real image URL — otherwise keep [] so
-          // the hero carousel continues showing local fallback images instead of blank
-          const bannersWithImages = banRes.data.filter(
-            (b) => !!(b.imageUrl || b.image)
-          );
-          setBanners(bannersWithImages.length > 0 ? bannersWithImages : banRes.data);
-        }
-      } catch (err) { }
+      const banRes = val(1);
+      if (Array.isArray(banRes?.data) && banRes.data.length > 0) {
+        setBanners(filterImageBanners(banRes.data));
+        writeCachedCatalog(CACHE_KEYS.banners, banRes.data);
+      }
 
-      // 1c. Load categories
-      try {
-        const catRes = await categoryService.getCategories();
-        if (Array.isArray(catRes?.data) && catRes.data.length > 0) {
-          setCategoriesList(catRes.data);
-        }
-      } catch (err) { }
+      const catRes = val(2);
+      if (Array.isArray(catRes?.data) && catRes.data.length > 0) {
+        setCategoriesList(catRes.data);
+        writeCachedCatalog(CACHE_KEYS.categories, catRes.data);
+      }
 
-      // 1d. Load gender collection cards
-      try {
-        const gcRes = await genderCardService.getGenderCards();
-        if (Array.isArray(gcRes?.data)) {
-          setGenderCards(gcRes.data);
-        }
-      } catch (err) { }
+      const gcRes = val(3);
+      if (Array.isArray(gcRes?.data) && gcRes.data.length > 0) {
+        setGenderCards(gcRes.data);
+        writeCachedCatalog(CACHE_KEYS.genderCards, gcRes.data);
+      }
 
-      // 1e. Load dynamic store shipping settings (freeShippingThreshold & standardShippingFee)
-      try {
-        const settingsRes = await apiClient.get('/settings');
-        const sData = settingsRes?.data || settingsRes;
-        if (sData && (sData.freeShippingThreshold !== undefined || sData.standardShippingFee !== undefined)) {
-          setShippingSettings({
-            freeShippingThreshold:
-              sData.freeShippingThreshold !== undefined
-                ? Number(sData.freeShippingThreshold)
-                : DEFAULT_FREE_SHIPPING_THRESHOLD,
-            standardShippingFee:
-              sData.standardShippingFee !== undefined
-                ? Number(sData.standardShippingFee)
-                : DEFAULT_STANDARD_SHIPPING_FEE,
-          });
-        }
-      } catch (err) { }
+      const settingsRes = val(4);
+      const sData = settingsRes?.data || settingsRes;
+      if (sData && (sData.freeShippingThreshold !== undefined || sData.standardShippingFee !== undefined)) {
+        const nextShipping = {
+          freeShippingThreshold:
+            sData.freeShippingThreshold !== undefined
+              ? Number(sData.freeShippingThreshold)
+              : DEFAULT_FREE_SHIPPING_THRESHOLD,
+          standardShippingFee:
+            sData.standardShippingFee !== undefined
+              ? Number(sData.standardShippingFee)
+              : DEFAULT_STANDARD_SHIPPING_FEE,
+        };
+        setShippingSettings(nextShipping);
+        writeCachedCatalog(CACHE_KEYS.shipping, nextShipping);
+      }
 
       // 2. Check active user session if token exists
       if (localStorage.getItem('tohay_access_token')) {
@@ -514,6 +590,101 @@ export const ShopProvider = ({ children }) => {
     );
   };
 
+  const updateCartItemSize = async (productId, oldSize, newSize) => {
+    const cleanNewSize = String(newSize || '').trim();
+    if (!cleanNewSize || normalizeSizeKey(oldSize) === normalizeSizeKey(cleanNewSize)) {
+      return { success: true };
+    }
+
+    const existingItem = cart.find(
+      (item) =>
+        String(item.product?.id || item.product?._id || item.productId) === String(productId) &&
+        normalizeSizeKey(item.size) === normalizeSizeKey(oldSize),
+    );
+    if (!existingItem) return { success: false };
+
+    const resolvedProduct = resolveLatestProduct(productId, existingItem.product);
+    const maxStock = getProductSizeStock(resolvedProduct, cleanNewSize);
+    if (maxStock <= 0) {
+      showToast(`Sorry, "${resolvedProduct?.name || 'this item'}" (Size: ${cleanNewSize}) is out of stock.`);
+      return { success: false };
+    }
+
+    const existingTarget = cart.find(
+      (item) =>
+        String(item.product?.id || item.product?._id || item.productId) === String(productId) &&
+        normalizeSizeKey(item.size) === normalizeSizeKey(cleanNewSize),
+    );
+    const combinedQty = Number(existingItem.qty || 1) + Number(existingTarget?.qty || 0);
+    if (combinedQty > maxStock) {
+      showToast(
+        existingTarget
+          ? `Only ${maxStock} unit(s) available in size ${cleanNewSize} (already in your bag).`
+          : `Only ${maxStock} unit(s) available in size ${cleanNewSize}.`,
+      );
+      return { success: false };
+    }
+
+    if (isLoggedIn) {
+      try {
+        const res = await cartService.updateItemSize(productId, oldSize, cleanNewSize);
+        if (res?.data?.items) {
+          setCart(res.data.items);
+          showToast(`Size updated to ${cleanNewSize}.`);
+          return { success: true };
+        }
+      } catch (err) {
+        showToast(err?.message || `Unable to change size to ${cleanNewSize}.`);
+        return { success: false };
+      }
+    }
+
+    const matchedVariant = resolvedProduct?.sizeVariants?.find(
+      (vr) => normalizeSizeKey(vr.size) === normalizeSizeKey(cleanNewSize),
+    );
+    const updatedUnitPrice =
+      matchedVariant && matchedVariant.price
+        ? Number(matchedVariant.price)
+        : Number(resolvedProduct?.price || existingItem.price || 0);
+
+    setCart((prev) => {
+      const targetExists = prev.some(
+        (item) =>
+          String(item.product?.id || item.product?._id || item.productId) === String(productId) &&
+          normalizeSizeKey(item.size) === normalizeSizeKey(cleanNewSize),
+      );
+
+      if (targetExists) {
+        return prev
+          .map((item) => {
+            const sameProd =
+              String(item.product?.id || item.product?._id || item.productId) === String(productId);
+            if (sameProd && normalizeSizeKey(item.size) === normalizeSizeKey(cleanNewSize)) {
+              return { ...item, qty: combinedQty, price: updatedUnitPrice };
+            }
+            if (sameProd && normalizeSizeKey(item.size) === normalizeSizeKey(oldSize)) {
+              return null;
+            }
+            return item;
+          })
+          .filter(Boolean);
+      }
+
+      return prev.map((item) => {
+        if (
+          String(item.product?.id || item.product?._id || item.productId) === String(productId) &&
+          normalizeSizeKey(item.size) === normalizeSizeKey(oldSize)
+        ) {
+          return { ...item, size: cleanNewSize, price: updatedUnitPrice };
+        }
+        return item;
+      });
+    });
+
+    showToast(`Size updated to ${cleanNewSize}.`);
+    return { success: true };
+  };
+
   const toggleWishlist = async (productId) => {
     try {
       if (isLoggedIn) {
@@ -552,7 +723,10 @@ export const ShopProvider = ({ children }) => {
 
     try {
       // Validate against database via backend API
-      const valRes = await couponService.validateCoupon(cleanCode, cartSubtotal);
+      const valRes = await couponService.validateCoupon(cleanCode, cartSubtotal, {
+        email: isLoggedIn ? user?.email : '',
+        phone: isLoggedIn ? user?.phone : '',
+      });
       if (valRes?.data) {
         const couponData = valRes.data;
         const dType = couponData.type || 'PERCENTAGE';
@@ -704,7 +878,7 @@ export const ShopProvider = ({ children }) => {
         })),
         subtotal: cartSubtotal,
         discount: discountAmount,
-        shipping: 0,
+        shipping: shippingFee,
         tax: Math.round((cartSubtotal - discountAmount) * 0.05),
         totalAmount: cartTotal,
         ...orderPayload,
@@ -747,7 +921,7 @@ export const ShopProvider = ({ children }) => {
       itemsCount: totalCartItems,
       subtotal: cartSubtotal,
       discount: discountAmount,
-      shipping: 0,
+      shipping: shippingFee,
       tax: Math.round((cartSubtotal - discountAmount) * 0.05),
       totalAmount: cartTotal,
       paymentMethod: orderPayload.paymentMethod || 'Online (Prepaid)',
@@ -782,8 +956,8 @@ export const ShopProvider = ({ children }) => {
   );
   const freeShippingThreshold = pricing.freeShippingThreshold;
   const standardShippingFee = pricing.standardShippingFee;
-  const shippingFee = 0; // Delivery charge is automatically included in product pricing
-  const cartTotal = Math.max(0, cartSubtotal - discountAmount);
+  const shippingFee = pricing.shippingFee;
+  const cartTotal = Math.max(0, cartSubtotal - discountAmount) + shippingFee;
   const totalCartItems = pricedCart.reduce((sum, item) => sum + item.qty, 0);
 
   return (
@@ -812,6 +986,7 @@ export const ShopProvider = ({ children }) => {
         addToCart,
         removeFromCart,
         updateCartQuantity,
+        updateCartItemSize,
         toggleWishlist,
         isInWishlist,
         couponCode,

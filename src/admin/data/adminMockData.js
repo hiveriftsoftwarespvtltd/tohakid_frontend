@@ -155,7 +155,7 @@ export const adminOrdersData = [
       { status: 'Placed', date: '2026-08-13 04:15 PM', completed: true, note: 'Order confirmed' },
       { status: 'Confirmed', date: '2026-08-13 04:16 PM', completed: true, note: 'Payment pre-authorized' },
       { status: 'Processing', date: '2026-08-13 06:30 PM', completed: true, note: 'Quality check passed' },
-      { status: 'Shipped', date: '2026-08-14 08:00 AM', completed: true, note: 'Handed over to BlueDart AWB #884920' },
+      { status: 'Shipped', date: '2026-08-14 08:00 AM', completed: true, note: 'Handed over to Delhivery B2C AWB #884920' },
       { status: 'Delivered', date: 'Pending', completed: false, note: 'Expected today by 6 PM' }
     ]
   },

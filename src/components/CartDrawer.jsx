@@ -27,6 +27,7 @@ export default function CartDrawer({ isPageMode = false }) {
     setIsCartOpen,
     removeFromCart,
     updateCartQuantity,
+    updateCartItemSize,
     cartSubtotal,
     discountType,
     discountValue,
@@ -48,6 +49,7 @@ export default function CartDrawer({ isPageMode = false }) {
   const [inputCoupon, setInputCoupon] = useState('');
   const [couponAlert, setCouponAlert] = useState(null);
   const [isLaunchingMagic, setIsLaunchingMagic] = useState(false);
+  const [changingSizeKey, setChangingSizeKey] = useState('');
   const pushedOverlayRef = useRef(false);
   const skipHistoryBackRef = useRef(false);
   const navigate = useNavigate();
@@ -128,14 +130,56 @@ export default function CartDrawer({ isPageMode = false }) {
     setIsCartOpen(false);
   };
 
-  const getItemMaxStock = (item) => {
+  const resolveCartItemProduct = (item) => {
     const pid = item.product?.id || item.product?._id || item.productId;
     const latest = (products || []).find(
       (p) => String(p.id) === String(pid) || String(p._id) === String(pid),
     );
-    const resolved = enrichProductWithVariants(latest || item.product);
+    return enrichProductWithVariants(latest || item.product);
+  };
+
+  const getItemMaxStock = (item) => {
+    const resolved = resolveCartItemProduct(item);
     if (!resolved) return 0;
     return getProductSizeStock(resolved, item.size);
+  };
+
+  const getItemSizeOptions = (item) => {
+    const resolved = resolveCartItemProduct(item);
+    if (!resolved) return [];
+
+    const rawSizes =
+      Array.isArray(resolved.sizes) && resolved.sizes.length > 0
+        ? resolved.sizes
+        : Array.isArray(resolved.sizeVariants)
+          ? resolved.sizeVariants.map((v) => v.size)
+          : [];
+
+    const uniqueSizes = [];
+    const seen = new Set();
+    for (const sz of [item.size, ...rawSizes]) {
+      const clean = String(sz || '').trim();
+      const norm = clean.toLowerCase().replace(/\s+/g, '');
+      if (clean && !seen.has(norm)) {
+        seen.add(norm);
+        uniqueSizes.push(clean);
+      }
+    }
+
+    return uniqueSizes.map((sz) => ({
+      size: sz,
+      stock: getProductSizeStock(resolved, sz),
+    }));
+  };
+
+  const handleSizeChange = async (productId, oldSize, newSize) => {
+    const key = `${productId}::${oldSize}`;
+    setChangingSizeKey(key);
+    try {
+      await updateCartItemSize?.(productId, oldSize, newSize);
+    } finally {
+      setChangingSizeKey('');
+    }
   };
 
   const handleMagicCheckout = async () => {
@@ -331,6 +375,9 @@ export default function CartDrawer({ isPageMode = false }) {
                     const maxStock = getItemMaxStock(item);
                     const isAtMaxStock = item.qty >= maxStock;
                     const exceedsStock = maxStock <= 0 || item.qty > maxStock;
+                    const itemPid = item.product?.id || item.product?._id || item.productId;
+                    const sizeOptions = getItemSizeOptions(item);
+                    const isUpdatingSize = changingSizeKey === `${itemPid}::${item.size}`;
 
                     return (
                       <div
@@ -365,9 +412,39 @@ export default function CartDrawer({ isPageMode = false }) {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-gray-500 mt-1.5">
-                              <span className="bg-pink-50 text-[#D81B60] font-bold px-2 py-0.5 rounded-md">
-                                Size: {item.size}
-                              </span>
+                              {sizeOptions.length > 1 ? (
+                                <label className="inline-flex items-center gap-1 bg-pink-50 text-[#D81B60] font-bold px-2 py-0.5 rounded-md border border-pink-100">
+                                  <span>Size:</span>
+                                  <select
+                                    value={item.size}
+                                    disabled={isUpdatingSize}
+                                    onChange={(e) => handleSizeChange(itemPid, item.size, e.target.value)}
+                                    aria-label={`Change size for ${item.product?.name || 'item'}`}
+                                    className="bg-transparent text-[#D81B60] font-extrabold focus:outline-none cursor-pointer disabled:opacity-60"
+                                  >
+                                    {sizeOptions.map((opt) => {
+                                      const isCurrent =
+                                        opt.size.toLowerCase().replace(/\s+/g, '') ===
+                                        String(item.size || '').toLowerCase().replace(/\s+/g, '');
+                                      return (
+                                        <option
+                                          key={opt.size}
+                                          value={opt.size}
+                                          disabled={!isCurrent && opt.stock <= 0}
+                                          className="text-gray-900 bg-white"
+                                        >
+                                          {opt.size}
+                                          {opt.stock <= 0 ? ' (Out of stock)' : ''}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                </label>
+                              ) : (
+                                <span className="bg-pink-50 text-[#D81B60] font-bold px-2 py-0.5 rounded-md">
+                                  Size: {item.size}
+                                </span>
+                              )}
                               {item.child1Size && (
                                 <span className="bg-gray-100 text-gray-700 font-medium px-2 py-0.5 rounded-md">
                                   Child 1: {item.child1Size}
@@ -505,6 +582,22 @@ export default function CartDrawer({ isPageMode = false }) {
                       <span>Bag Subtotal</span>
                       <span className="font-mono font-bold text-gray-900">₹{cartSubtotal.toLocaleString()}</span>
                     </div>
+
+                    <div className="flex justify-between">
+                      <span>Delivery Charges</span>
+                      {shippingFee > 0 ? (
+                        <span className="font-mono font-bold text-gray-900">₹{shippingFee.toLocaleString()}</span>
+                      ) : (
+                        <span className="font-bold text-emerald-600">FREE</span>
+                      )}
+                    </div>
+
+                    {cartSubtotal > 0 && shippingFee > 0 && (
+                      <div className="text-[11px] font-semibold text-[#D81B60] bg-pink-50/80 border border-pink-100 rounded-xl px-3 py-1.5">
+                        Add ₹{Math.max(1, freeShippingThreshold - cartSubtotal).toLocaleString()} more to get{' '}
+                        <span className="font-extrabold">FREE Delivery</span> (Orders ₹{freeShippingThreshold.toLocaleString()}+)
+                      </div>
+                    )}
 
                     {discountAmount > 0 && (
                       <div className="flex justify-between text-emerald-600 font-semibold">

@@ -8,13 +8,21 @@ import { useAdmin } from '../context/AdminContext';
 import { compressImage, compressImageToFile } from '../../utils/imageCompressor';
 import { uploadService } from '../../services/uploadService';
 import { saveProductVariants, getProductVariants, enrichProductWithVariants, computeTotalVariantStock } from '../../utils/variantStorage';
-import { ADMIN_YEAR_SIZES } from '../../utils/sizeConstants';
+import { ADMIN_YEAR_SIZES, mergeUniqueSizes } from '../../utils/sizeConstants';
 
 export default function AdminProductForm() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { productsList, addProduct, updateProduct, categoriesList, showToast } = useAdmin();
+  const {
+    productsList,
+    addProduct,
+    updateProduct,
+    categoriesList,
+    globalSizeOptions,
+    addCustomSizeOption,
+    showToast,
+  } = useAdmin();
   const coverFileInputRef = useRef(null);
   const galleryFileInputRef = useRef(null);
 
@@ -298,14 +306,16 @@ export default function AdminProductForm() {
     });
   };
 
-  // Add custom size (e.g. 0-6 m, 6-12m)
+  // Add custom size (e.g. 0-6 m, 6-12m) and sync globally across all products
   const handleAddCustomSize = (e) => {
     e?.preventDefault();
     const clean = (customSizeInput || '').trim();
     if (!clean) return;
 
+    addCustomSizeOption?.(clean);
+
     if ((formData.sizes || []).includes(clean)) {
-      showToast(`Size "${clean}" is already added.`);
+      showToast(`Size "${clean}" is already added to this product.`);
       setCustomSizeInput('');
       return;
     }
@@ -325,7 +335,7 @@ export default function AdminProductForm() {
       ],
     }));
     setCustomSizeInput('');
-    showToast(`Added size "${clean}"`);
+    showToast(`Added size "${clean}" across all products`);
   };
 
   // Update a specific variant field and keep stock <-> availability + total product stock synced
@@ -652,10 +662,10 @@ export default function AdminProductForm() {
                   Available Sizes
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {Array.from(new Set([
-                    ...ADMIN_YEAR_SIZES,
-                    ...(formData.sizes || [])
-                  ])).map((s) => {
+                  {mergeUniqueSizes(
+                    globalSizeOptions || ADMIN_YEAR_SIZES,
+                    formData.sizes || [],
+                  ).map((s) => {
                     const isSel = (formData.sizes || []).includes(s);
                     return (
                       <button

@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft, CheckCircle2, Clock, Truck, ShieldCheck, MapPin,
-  User, Mail, Phone, Printer, RefreshCw
+  User, Mail, Phone, Printer, RefreshCw, Lock, XCircle
 } from 'lucide-react';
+import Swal from 'sweetalert2';
 import { useAdmin } from '../context/AdminContext';
 import StatusBadge from '../components/StatusBadge';
 import DelhiveryShippingPanel from '../components/DelhiveryShippingPanel';
@@ -64,6 +65,33 @@ export default function AdminOrderDetail() {
     setIsInvoiceOpen(true);
   };
 
+  const orderStatusUpper = String(order.orderStatus || '').trim().toUpperCase();
+  const deliveryStatusUpper = String(order.deliveryStatus || 'NOT_SHIPPED').trim().toUpperCase();
+  const hasActiveDelhiveryShipment =
+    order.deliveryProvider === 'DELHIVERY' &&
+    Boolean(order.awbNumber) &&
+    deliveryStatusUpper !== 'NOT_SHIPPED' &&
+    deliveryStatusUpper !== 'CANCELLED';
+  const isStaleCancelled = deliveryStatusUpper === 'CANCELLED' && orderStatusUpper !== 'CANCELLED';
+  const isTerminalOrder =
+    ['DELIVERED', 'CANCELLED', 'RETURN_REQUESTED', 'RETURNED', 'REFUNDED'].includes(orderStatusUpper) ||
+    deliveryStatusUpper === 'DELIVERED' ||
+    deliveryStatusUpper === 'CANCELLED';
+
+  const handleCancelActiveOrder = async () => {
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Cancel Order & Delhivery Shipment?',
+      html: `<div style="font-size:13px;line-height:1.5">Order <b>#${order.id}</b> has an active Delhivery AWB (<b>${order.awbNumber}</b>).<br/><br/>Marking this order as <b>Cancelled</b> will also cancel the shipment on Delhivery.</div>`,
+      showCancelButton: true,
+      confirmButtonText: 'Yes, Cancel Both',
+      cancelButtonText: 'Keep Active',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!confirm.isConfirmed) return;
+    await updateOrderStatus(order.id, 'CANCELLED');
+  };
+
   return (
     <div className="space-y-6">
       {/* Header Bar */}
@@ -94,20 +122,53 @@ export default function AdminOrderDetail() {
             <span>Print Invoice</span>
           </button>
 
-          {/* Quick Status Update */}
-          <select
-            value={(order.orderStatus || '').toUpperCase()}
-            onChange={(e) => updateOrderStatus(order.id, e.target.value)}
-            className="bg-[#D81B60] text-white font-extrabold text-xs px-4 py-2.5 rounded-xl border-none focus:outline-none cursor-pointer shadow-2xs"
-          >
-            <option value="PENDING" className="bg-white text-gray-900">Mark as Pending</option>
-            <option value="CONFIRMED" className="bg-white text-gray-900">Mark as Confirmed</option>
-            <option value="PROCESSING" className="bg-white text-gray-900">Mark as Processing</option>
-            <option value="SHIPPED" className="bg-white text-gray-900">Mark as Shipped</option>
-            <option value="OUT_FOR_DELIVERY" className="bg-white text-gray-900">Mark as Out for Delivery</option>
-            <option value="DELIVERED" className="bg-white text-gray-900">Mark as Delivered</option>
-            <option value="CANCELLED" className="bg-white text-gray-900">Mark as Cancelled</option>
-          </select>
+          {/* State-Based Quick Status Control */}
+          {isStaleCancelled ? (
+            <button
+              type="button"
+              onClick={() => updateOrderStatus(order.id, 'CANCELLED')}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-xl transition-all cursor-pointer shadow-2xs"
+            >
+              <XCircle className="w-4 h-4" />
+              <span>Mark Order Cancelled</span>
+            </button>
+          ) : isTerminalOrder ? (
+            <span className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-gray-100 border border-gray-200 text-gray-600 font-bold text-xs rounded-xl">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Status Locked ({orderStatusUpper})</span>
+            </span>
+          ) : hasActiveDelhiveryShipment ? (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-sky-50 border border-sky-200 text-sky-700 font-bold text-xs rounded-xl">
+                <Truck className="w-3.5 h-3.5" />
+                <span>Auto-Synced via Delhivery</span>
+              </span>
+              {deliveryStatusUpper !== 'RTO' && (
+                <button
+                  type="button"
+                  onClick={handleCancelActiveOrder}
+                  className="flex items-center gap-1.5 px-3.5 py-2.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-extrabold text-xs rounded-xl transition-all cursor-pointer"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Cancel Order & Shipment</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <select
+              value={orderStatusUpper}
+              onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+              className="bg-[#D81B60] text-white font-extrabold text-xs px-4 py-2.5 rounded-xl border-none focus:outline-none cursor-pointer shadow-2xs"
+            >
+              <option value="PENDING" className="bg-white text-gray-900">Mark as Pending</option>
+              <option value="CONFIRMED" className="bg-white text-gray-900">Mark as Confirmed</option>
+              <option value="PROCESSING" className="bg-white text-gray-900">Mark as Processing</option>
+              <option value="SHIPPED" className="bg-white text-gray-900">Mark as Shipped (Manual)</option>
+              <option value="OUT_FOR_DELIVERY" className="bg-white text-gray-900">Mark as Out for Delivery (Manual)</option>
+              <option value="DELIVERED" className="bg-white text-gray-900">Mark as Delivered (Manual)</option>
+              <option value="CANCELLED" className="bg-white text-gray-900">Mark as Cancelled</option>
+            </select>
+          )}
         </div>
       </div>
 
