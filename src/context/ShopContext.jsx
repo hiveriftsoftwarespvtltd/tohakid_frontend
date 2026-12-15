@@ -24,6 +24,7 @@ import {
   DEFAULT_FREE_SHIPPING_THRESHOLD,
   DEFAULT_STANDARD_SHIPPING_FEE,
 } from '../utils/pricingUtils';
+import { registerCustomSizeAges } from '../utils/sizeConstants';
 
 const ShopContext = createContext();
 
@@ -284,6 +285,9 @@ export const ShopProvider = ({ children }) => {
 
       const settingsRes = val(4);
       const sData = settingsRes?.data || settingsRes;
+      if (sData?.customSizeAges && typeof sData.customSizeAges === 'object') {
+        registerCustomSizeAges(sData.customSizeAges);
+      }
       if (sData && (sData.freeShippingThreshold !== undefined || sData.standardShippingFee !== undefined)) {
         const nextShipping = {
           freeShippingThreshold:

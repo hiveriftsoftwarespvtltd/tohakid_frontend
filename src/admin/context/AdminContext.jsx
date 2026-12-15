@@ -23,7 +23,7 @@ import { returnService } from '../../services/returnService';
 import { paymentService } from '../../services/paymentService';
 import { userService } from '../../services/userService';
 import { adminService } from '../../services/adminService';
-import { ADMIN_YEAR_SIZES, mergeUniqueSizes } from '../../utils/sizeConstants';
+import { STANDARD_NUMERIC_SIZES, mergeUniqueSizes, registerCustomSizeAges } from '../../utils/sizeConstants';
 import { normalizeSizeKey } from '../../utils/variantStorage';
 import { authService } from '../../services/authService';
 import { genderCardService } from '../../services/genderCardService';
@@ -77,6 +77,14 @@ export const AdminProvider = ({ children }) => {
         return Array.isArray(cached) ? cached : [];
       } catch {
         return [];
+      }
+    })(),
+    customSizeAges: (() => {
+      try {
+        const cached = JSON.parse(localStorage.getItem('tohay_custom_size_ages') || '{}');
+        return cached && typeof cached === 'object' && !Array.isArray(cached) ? cached : {};
+      } catch {
+        return {};
       }
     })(),
     adminProfile: {
@@ -205,12 +213,17 @@ export const AdminProvider = ({ children }) => {
             setRes.data.customSizes || [],
             prev.customSizes || [],
           );
+          const mergedAges =
+            setRes.data.customSizeAges && typeof setRes.data.customSizeAges === 'object'
+              ? { ...(prev.customSizeAges || {}), ...setRes.data.customSizeAges }
+              : prev.customSizeAges || {};
+          registerCustomSizeAges(mergedAges);
           try {
             localStorage.setItem('tohay_admin_custom_sizes', JSON.stringify(mergedCustom));
           } catch {
             // ignore storage errors
           }
-          return { ...prev, ...setRes.data, customSizes: mergedCustom };
+          return { ...prev, ...setRes.data, customSizes: mergedCustom, customSizeAges: mergedAges };
         });
       }
     } catch (err) {
@@ -718,42 +731,68 @@ export const AdminProvider = ({ children }) => {
   };
 
   const globalSizeOptions = useMemo(() => {
-    const productSizes = (productsList || []).flatMap((p) => {
-      const fromSizes = Array.isArray(p?.sizes) ? p.sizes : [];
-      const fromVariants = Array.isArray(p?.sizeVariants)
-        ? p.sizeVariants.map((v) => v?.size).filter(Boolean)
-        : [];
-      return [...fromSizes, ...fromVariants];
-    });
     return mergeUniqueSizes(
-      ADMIN_YEAR_SIZES,
+      STANDARD_NUMERIC_SIZES,
       storeSettings.customSizes || [],
-      productSizes,
     );
-  }, [productsList, storeSettings.customSizes]);
+  }, [storeSettings.customSizes]);
 
-  const addCustomSizeOption = async (rawSize) => {
-    const clean = String(rawSize || '').trim();
-    if (!clean) return;
-
-    const standardSet = new Set(ADMIN_YEAR_SIZES.map((s) => normalizeSizeKey(s)));
-    const nextCustomSizes = mergeUniqueSizes(
-      storeSettings.customSizes || [],
-      [clean],
-    ).filter((s) => !standardSet.has(normalizeSizeKey(s)));
-
+  const persistCustomSizes = async (nextCustomSizes, nextCustomSizeAges = storeSettings.customSizeAges || {}) => {
     try {
       localStorage.setItem('tohay_admin_custom_sizes', JSON.stringify(nextCustomSizes));
     } catch {
       // ignore storage errors
     }
+    registerCustomSizeAges(nextCustomSizeAges);
 
-    setStoreSettings((prev) => ({ ...prev, customSizes: nextCustomSizes }));
+    setStoreSettings((prev) => ({
+      ...prev,
+      customSizes: nextCustomSizes,
+      customSizeAges: nextCustomSizeAges,
+    }));
     try {
-      await adminService.updateStoreSettings({ customSizes: nextCustomSizes });
+      await adminService.updateStoreSettings({
+        customSizes: nextCustomSizes,
+        customSizeAges: nextCustomSizeAges,
+      });
     } catch {
       // keep local custom size option even if offline
     }
+  };
+
+  const addCustomSizeOption = async (rawSize, rawAge = '') => {
+    const clean = String(rawSize || '').trim();
+    const cleanAge = String(rawAge || '').trim();
+    if (!clean) return;
+
+    const standardSet = new Set(STANDARD_NUMERIC_SIZES.map((s) => normalizeSizeKey(s)));
+    const nextCustomSizes = mergeUniqueSizes(
+      storeSettings.customSizes || [],
+      [clean],
+    ).filter((s) => !standardSet.has(normalizeSizeKey(s)));
+
+    const nextCustomSizeAges = { ...(storeSettings.customSizeAges || {}) };
+    if (cleanAge) {
+      nextCustomSizeAges[clean] = cleanAge;
+    }
+
+    await persistCustomSizes(nextCustomSizes, nextCustomSizeAges);
+  };
+
+  const removeCustomSizeOption = async (rawSize) => {
+    const targetKey = normalizeSizeKey(rawSize);
+    if (!targetKey) return;
+
+    const nextCustomSizes = (storeSettings.customSizes || []).filter(
+      (s) => normalizeSizeKey(s) !== targetKey,
+    );
+    const nextCustomSizeAges = Object.fromEntries(
+      Object.entries(storeSettings.customSizeAges || {}).filter(
+        ([k]) => normalizeSizeKey(k) !== targetKey,
+      ),
+    );
+
+    await persistCustomSizes(nextCustomSizes, nextCustomSizeAges);
   };
 
   const saveStoreSettings = async (newSettings) => {
@@ -789,6 +828,7 @@ export const AdminProvider = ({ children }) => {
         setStoreSettings: saveStoreSettings,
         globalSizeOptions,
         addCustomSizeOption,
+        removeCustomSizeOption,
         isLoading,
         isRefreshing,
 

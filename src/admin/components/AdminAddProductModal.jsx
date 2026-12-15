@@ -7,10 +7,18 @@ import Swal from 'sweetalert2';
 import { useAdmin } from '../context/AdminContext';
 import { compressImage, compressImageToFile } from '../../utils/imageCompressor';
 import { uploadService } from '../../services/uploadService';
-import { ADMIN_YEAR_SIZES, mergeUniqueSizes } from '../../utils/sizeConstants';
+import { STANDARD_NUMERIC_SIZES, mergeUniqueSizes, getSizeCompactLabel } from '../../utils/sizeConstants';
+import { normalizeSizeKey } from '../../utils/variantStorage';
 
 export default function AdminAddProductModal({ isOpen, onClose }) {
-  const { addProduct, categoriesList, globalSizeOptions } = useAdmin();
+  const {
+    addProduct,
+    categoriesList,
+    globalSizeOptions,
+    addCustomSizeOption,
+    removeCustomSizeOption,
+    storeSettings,
+  } = useAdmin();
   const fileInputRef = useRef(null);
 
 
@@ -42,6 +50,8 @@ export default function AdminAddProductModal({ isOpen, onClose }) {
   });
 
   const [sizes, setSizes] = useState([]);
+  const [customSizeInput, setCustomSizeInput] = useState('');
+  const [customSizeAgeInput, setCustomSizeAgeInput] = useState('');
   const [colors, setColors] = useState([
     { name: 'Royal Pink', hex: '#EC4899' },
     { name: 'Festive Gold', hex: '#EAB308' },
@@ -59,8 +69,12 @@ export default function AdminAddProductModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const availableSizeOptions = mergeUniqueSizes(
-    globalSizeOptions || ADMIN_YEAR_SIZES,
+    globalSizeOptions || STANDARD_NUMERIC_SIZES,
     sizes,
+  );
+
+  const customSizeKeySet = new Set(
+    (storeSettings?.customSizes || []).map((sz) => normalizeSizeKey(sz)),
   );
 
   const handleNameChange = (val) => {
@@ -78,6 +92,25 @@ export default function AdminAddProductModal({ isOpen, onClose }) {
     } else {
       setSizes([...sizes, sizeOption]);
     }
+  };
+
+  const handleAddCustomSize = (e) => {
+    e?.preventDefault();
+    const clean = (customSizeInput || '').trim();
+    const cleanAge = (customSizeAgeInput || '').trim();
+    if (!clean) return;
+    addCustomSizeOption?.(clean, cleanAge);
+    if (!sizes.includes(clean)) {
+      setSizes((prev) => [...prev, clean]);
+    }
+    setCustomSizeInput('');
+    setCustomSizeAgeInput('');
+  };
+
+  const handleDeleteCustomSize = (e, sizeOption) => {
+    e.stopPropagation();
+    removeCustomSizeOption?.(sizeOption);
+    setSizes((prev) => prev.filter((s) => s !== sizeOption));
   };
 
   const handleAddColor = () => {
@@ -467,20 +500,90 @@ export default function AdminAddProductModal({ isOpen, onClose }) {
                 <div className="flex flex-wrap gap-2">
                   {availableSizeOptions.map((s) => {
                     const isSel = sizes.includes(s);
+                    const ageLabel = getSizeCompactLabel(s, storeSettings?.customSizeAges);
+                    const isCustom = customSizeKeySet.has(normalizeSizeKey(s));
                     return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => handleSizeToggle(s)}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${isSel
-                            ? 'bg-[#D81B60] text-white border-[#D81B60] shadow-2xs'
-                            : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
-                          }`}
-                      >
-                        {s} {isSel && '✓'}
-                      </button>
+                      <div key={s} className="relative inline-flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => handleSizeToggle(s)}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${isCustom ? 'pr-7' : ''} ${isSel
+                              ? 'bg-[#D81B60] text-white border-[#D81B60] shadow-2xs'
+                              : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                            }`}
+                        >
+                          <span>{s}</span>
+                          {ageLabel && (
+                            <span className={`text-[10px] font-bold ${isSel ? 'text-pink-100' : 'text-gray-400'}`}>
+                              ({ageLabel})
+                            </span>
+                          )}
+                          {isSel && <span>✓</span>}
+                        </button>
+                        {isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteCustomSize(e, s)}
+                            title={`Remove custom size ${s}`}
+                            className={`absolute right-1.5 p-0.5 rounded-full transition-colors cursor-pointer ${isSel
+                              ? 'text-pink-100 hover:text-white hover:bg-white/20'
+                              : 'text-gray-400 hover:text-red-600 hover:bg-red-50'
+                              }`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
+                </div>
+                <div className="mt-3 p-3 bg-gray-50/80 border border-gray-200/80 rounded-2xl">
+                  <div className="grid grid-cols-1 sm:grid-cols-[140px_minmax(170px,1fr)_auto] gap-2 items-end">
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-gray-500 tracking-wider block mb-1">
+                        Size Number
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 40, 12, Free"
+                        value={customSizeInput}
+                        onChange={(e) => setCustomSizeInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomSize();
+                          }
+                        }}
+                        className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#D81B60]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-extrabold uppercase text-gray-500 tracking-wider block mb-1">
+                        Age Range
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 16-18 Years, 0-3 m"
+                        value={customSizeAgeInput}
+                        onChange={(e) => setCustomSizeAgeInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomSize();
+                          }
+                        }}
+                        className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#D81B60]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddCustomSize}
+                      className="px-3.5 py-1.5 bg-gray-900 hover:bg-gray-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors h-[30px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Size</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
